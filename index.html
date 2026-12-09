@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tiger CAN</title>
+<meta name="description" content="Phone tool for watching the CAN bus on a Triumph Tiger 1200 through a Bluetooth LE ELM327 scanner such as the Vgate iCar Pro. Listen-only by default.">
+<style>
+/* VOICE: a workshop instrument, calm and exact
+   IDEA: a bike's TFT dash and a logic analyser in one
+   PICTURE: big live gear, RPM and speed; a byte grid that lights up on change
+   COLOUR and TYPE: deep slate ground, Triumph-ish signal red accent, amber for changes; system UI font, tabular numbers
+   LAYOUT: one column for the phone, tabs at the bottom */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f4f5f7,#101418);--panel:light-dark(#ffffff,#192028);--line:light-dark(#d9dde3,#2a333d);
+  --ink:light-dark(#121619,#e8ecf0);--mute:light-dark(#5b6570,#93a0ad);
+  --acc:#d7263d;--chg:light-dark(#b85c00,#ffb347);--ok:light-dark(#137a3a,#4cd07d);--warn:light-dark(#9a5b00,#ffc861)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:19px;margin:0;flex:1;letter-spacing:.2px}
+.pill{font-size:13px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.pill.on{color:var(--ok);border-color:var(--ok)}.pill.busy{color:var(--warn);border-color:var(--warn)}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--chg);outline-offset:2px}
+input,select{min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);width:100%}
+main{padding:14px 14px calc(env(safe-area-inset-bottom) + 90px);max-width:760px;margin:0 auto}
+section.tab{display:none}section.tab.show{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1 1 auto}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.dash{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;align-items:stretch}
+.gear{display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg);border-radius:12px;padding:10px}
+.gear b{font-size:clamp(80px,26vw,130px);line-height:1;font-variant-numeric:tabular-nums}
+.gear span{font-size:13px;color:var(--mute)}
+.big{font-size:clamp(34px,10vw,52px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.05}
+.unit{font-size:14px;color:var(--mute);font-weight:400}
+.rpmbar{height:12px;border-radius:6px;background:var(--bg);overflow:hidden;margin:6px 0 12px}
+.rpmbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),var(--warn) 70%,var(--acc));transition:width .15s}
+.lamps{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.lamp{font-size:13px;padding:4px 10px;border-radius:8px;border:1px solid var(--line);color:var(--mute)}
+.lamp.lit{color:#fff;background:var(--ok);border-color:var(--ok)}.lamp.lit.red{background:var(--acc);border-color:var(--acc)}.lamp.lit.amb{background:#d98a00;border-color:#d98a00}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--mute);font-weight:600;padding:6px 4px;border-bottom:1px solid var(--line)}
+td{padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+td.id{font-family:ui-monospace,Menlo,monospace;font-weight:700;white-space:nowrap}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--mute)}
+.bytes{font-family:ui-monospace,Menlo,monospace;display:flex;gap:3px;flex-wrap:wrap}
+.bytes s{text-decoration:none;padding:1px 3px;border-radius:4px;transition:background .6s}
+.bytes s.c{background:var(--chg);color:#111}
+.bytes s.b{outline:2px solid var(--acc)}
+.lbl{display:block;font-size:12px;color:var(--mute)}
+.dec{display:block;font-size:12px;color:var(--ok)}
+.log{font-family:ui-monospace,Menlo,monospace;font-size:12px;white-space:pre-wrap;max-height:55vh;overflow:auto;background:var(--bg);border-radius:10px;padding:10px;margin-top:10px}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;background:none;min-height:56px;font-size:14px;color:var(--mute)}
+nav button.sel{color:var(--acc);font-weight:700}
+.warnbox{border-left:4px solid var(--acc);padding:10px 12px;background:var(--bg);border-radius:8px;font-size:14px;margin:10px 0}
+label.chk{display:flex;gap:10px;align-items:flex-start;font-size:15px;margin:10px 0}
+label.chk input{width:24px;min-height:24px;height:24px;flex:none;margin-top:2px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
+.modal.show{display:flex}
+.modal .card{max-width:440px;width:100%}
+.obd{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.obd div{background:var(--bg);border-radius:10px;padding:8px 10px}.obd b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.obd span{font-size:12px;color:var(--mute)}
+@media(max-width:420px){.dash{grid-template-columns:1fr}td.num.rate{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tiger CAN</h1>
+  <span class="pill" id="state">Not connected</span>
+  <button class="pri" id="connectBtn">Connect</button>
+</header>
+
+<main>
+<!-- DASH -->
+<section class="tab show" id="tab-dash">
+  <div class="card">
+    <div class="dash">
+      <div class="gear"><b id="gear">–</b><span>gear</span></div>
+      <div>
+        <div class="big"><span id="rpm">–</span> <span class="unit">rpm</span></div>
+        <div class="rpmbar"><i id="rpmbar"></i></div>
+        <div class="big"><span id="spd">–</span> <span class="unit">mph</span></div>
+        <div class="note"><span id="kmh">–</span> km/h · battery <span id="volt">–</span></div>
+      </div>
+    </div>
+    <div class="lamps">
+      <span class="lamp" id="l-neutral">Neutral</span>
+      <span class="lamp" id="l-stand">Side stand</span>
+      <span class="lamp" id="l-fuel">Fuel</span>
+      <span class="lamp" id="l-engine">Engine</span>
+    </div>
+    <p class="note">Gear, RPM and speed come from messages 518 and 540, decoded the way Tiger 800 and 900 owners found them. Check them against your own dash before you trust them on the Tiger 1200.</p>
+  </div>
+  <div class="card">
+    <h2>What to watch</h2>
+    <div class="row">
+      <select id="mode" aria-label="What to watch">
+        <option value="dash">Dash messages (518, 540, 208)</option>
+        <option value="one">One message ID</option>
+        <option value="discover">Discover all IDs on the bus</option>
+        <option value="sweep">Cycle through every ID found</option>
+      </select>
+    </div>
+    <div class="row" id="oneRow" style="margin-top:8px;display:none">
+      <input id="oneId" inputmode="text" autocapitalize="characters" placeholder="ID in hex, like 540" maxlength="3">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="pri" id="startBtn" disabled>Start watching</button>
+      <button id="stopBtn" disabled>Stop</button>
+    </div>
+    <p class="note" id="modeNote">The scanner can only pass on part of the bike's traffic, so it watches a few IDs at a time and switches between them.</p>
+  </div>
+  <div class="card">
+    <h2>Standard engine values</h2>
+    <div class="obd" id="obd">
+      <div><b id="o-rpm">–</b><span>RPM</span></div>
+      <div><b id="o-spd">–</b><span>Speed km/h</span></div>
+      <div><b id="o-clt">–</b><span>Coolant °C</span></div>
+      <div><b id="o-tps">–</b><span>Throttle %</span></div>
+      <div><b id="o-iat">–</b><span>Intake air °C</span></div>
+      <div><b id="o-ecuv">–</b><span>ECU volts</span></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button id="obdBtn" disabled>Ask the engine computer</button></div>
+    <p class="note">This sends the same standard questions that Car Scanner asks. A dash means the Tiger didn't answer that one.</p>
+  </div>
+</section>
+
+<!-- MESSAGES -->
+<section class="tab" id="tab-msgs">
+  <div class="card">
+    <h2>Find what a button changes</h2>
+    <div class="row">
+      <button id="baseBtn" disabled>Take snapshot</button>
+      <button id="markBtn" disabled>Add marker</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="onlyChanged"> <span>Show only messages that differ from the snapshot</span></label>
+    <p class="note" id="baseNote">Take a snapshot, press one handlebar button, and the bytes that change are outlined in red.</p>
+  </div>
+  <div class="card">
+    <h2><span id="idCount">0</span> message IDs seen</h2>
+    <table><thead><tr><th>ID</th><th>Data</th><th class="num">Count</th><th class="num rate">Per s</th></tr></thead><tbody id="rows"><tr><td colspan="4" class="note">Nothing yet. Connect, then start watching.</td></tr></tbody></table>
+  </div>
+</section>
+
+<!-- LOG -->
+<section class="tab" id="tab-log">
+  <div class="card">
+    <h2>Raw log (<span id="logCount">0</span> lines)</h2>
+    <div class="row">
+      <button id="saveBtn">Save log</button>
+      <button id="copyBtn">Copy log</button>
+      <button id="clearBtn">Clear</button>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+</section>
+
+<!-- SETTINGS / SEND -->
+<section class="tab" id="tab-more">
+  <div class="card">
+    <h2>Scanner</h2>
+    <p class="note" id="devInfo">Not connected.</p>
+    <div class="row" style="margin-top:8px">
+      <button id="allDevBtn">Show every Bluetooth device</button>
+      <button id="demoBtn">Try demo mode</button>
+    </div>
+    <p class="note">Use "Show every Bluetooth device" if your scanner doesn't appear under Connect. Demo mode runs a pretend bike so you can try the page anywhere.</p>
+  </div>
+  <div class="card">
+    <h2>Sending messages</h2>
+    <div class="warnbox">Sending messages can change what the ABS, throttle or dash do. Only send with the bike on its stand, engine off or idling.</div>
+    <label class="chk"><input type="checkbox" id="allowSend"> <span>Allow sending for this visit (turns itself off when the page reloads)</span></label>
+    <div id="sendBox" style="display:none">
+      <div class="row"><input id="sId" placeholder="ID in hex, like 2D0" maxlength="3" autocapitalize="characters"></div>
+      <div class="row" style="margin-top:8px"><input id="sData" placeholder="Data bytes in hex, like 01 00 00 00" autocapitalize="characters"></div>
+      <div class="row" style="margin-top:8px">
+        <input id="sCount" type="number" min="1" max="50" value="1" aria-label="How many times">
+        <input id="sGap" type="number" min="20" max="2000" value="100" aria-label="Gap in ms">
+      </div>
+      <p class="note">How many times, and the gap between them in milliseconds.</p>
+      <div class="row" style="margin-top:8px"><button class="pri" id="sendBtn" disabled>Send…</button></div>
+      <p class="note">The immobiliser messages (591 and 603) are always blocked.</p>
+    </div>
+  </div>
+  <div class="card">
+    <h2>About</h2>
+    <p class="note">Works in the Bluefy browser on iPhone, and in Chrome on Android or a laptop. Your scanner listens without answering the bike unless you send something. Nothing leaves your phone.</p>
+  </div>
+</section>
+</main>
+
+<nav>
+  <button class="sel" data-tab="dash">Dash</button>
+  <button data-tab="msgs">Messages</button>
+  <button data-tab="log">Log</button>
+  <button data-tab="more">More</button>
+</nav>
+
+<div class="modal" id="sendModal">
+  <div class="card">
+    <h2>Send this message?</h2>
+    <p id="sendSummary" style="font-family:ui-monospace,Menlo,monospace"></p>
+    <label class="chk"><input type="checkbox" id="standOk"> <span>The bike is on its stand and the engine is off or idling</span></label>
+    <div class="row"><button id="sendCancel">Cancel</button><button class="pri" id="sendGo" disabled>Send</button></div>
+  </div>
+</div>
+
+<script>
+{
+/*CORE-START*/
+// ---------- Bluetooth LE serial layouts used by ELM327 scanners ----------
+const U = s => s.length === 4 ? `0000${s.toLowerCase()}-0000-1000-8000-00805f9b34fb` : s.toLowerCase();
+const PROFILES = [
+  {name: 'Vgate 18F0', svc: U('18F0'), rx: U('2AF0'), tx: U('2AF1')},            // Vgate iCar Pro BLE 4.0
+  {name: 'Vgate E781', svc: U('e7810a71-73ae-499d-8c15-faa9aef0c3f2'), rx: U('bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'), tx: U('bef8d6c9-9c21-4c9e-b632-bd58c1009f9f')},
+  {name: 'FFF0', svc: U('FFF0'), rx: U('FFF1'), tx: U('FFF2')},
+  {name: 'FFE0', svc: U('FFE0'), rx: U('FFE1'), tx: U('FFE1')},
+  {name: 'Nordic UART', svc: U('6e400001-b5a3-f393-e0a9-e50e24dcca9e'), rx: U('6e400003-b5a3-f393-e0a9-e50e24dcca9e'), tx: U('6e400002-b5a3-f393-e0a9-e50e24dcca9e')},
+];
+
+// ---------- Known Triumph messages (found on Tiger 800/900; unconfirmed on Tiger 1200) ----------
+const le16 = (d, i) => (d[i] | (d[i + 1] << 8));
+const KNOWN = {
+  0x518: {name: 'Engine RPM and road speed', decode: d => d.length >= 4 ? {rpm: le16(d, 0) / 4, kmh: le16(d, 2) / 10} : null},
+  0x540: {name: 'Gear and dash lamps', decode: d => d.length >= 1 ? {gear: d[0] >> 4, fuel: !!(d[0] & 1), neutral: !!(d[0] & 2), engine: !!(d[0] & 4), stand: !!(d[0] & 8)} : null},
+  0x208: {name: 'ABS wheel sensors', decode: d => d.length >= 5 ? {front: le16(d, 0), rear: le16(d, 2), absStatus: d[4]} : null},
+  0x591: {name: 'Immobiliser (engine computer side)', decode: () => null},
+  0x603: {name: 'Immobiliser (key reader side)', decode: () => null},
+};
+const PROTECTED = new Set([0x591, 0x603]);
+const DASH_IDS = [0x518, 0x540, 0x208];
+
+const hex = (n, w = 2) => n.toString(16).toUpperCase().padStart(w, '0');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function describe(id, data) {
+  const k = KNOWN[id]; if (!k) return '';
+  const v = k.decode(data); if (!v) return k.name;
+  if (id === 0x518) return `${Math.round(v.rpm)} rpm, ${v.kmh.toFixed(1)} km/h`;
+  if (id === 0x540) return `gear ${v.gear === 0 ? 'N' : v.gear}${v.neutral ? ', neutral' : ''}${v.stand ? ', stand down' : ''}${v.fuel ? ', fuel' : ''}${v.engine ? ', engine' : ''}`;
+  if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
+  return k.name;
+}
+
+// One line from the scanner in monitor mode -> {id, ext, data} or null
+function parseFrameLine(line) {
+  const s = line.trim().toUpperCase();
+  if (!s) return null;
+  let id, bytes;
+  if (s.includes(' ')) {
+    const t = s.split(/\s+/);
+    if (!/^([0-9A-F]{3}|[0-9A-F]{8})$/.test(t[0])) return null;
+    id = t[0]; bytes = t.slice(1);
+    if (bytes.length && bytes[0].length === 1) bytes = bytes.slice(1); // ATD1 shows a 1-digit DLC
+  } else {
+    if (!/^[0-9A-F]+$/.test(s) || s.length < 3 || (s.length - 3) % 2) return null;
+    id = s.slice(0, 3); bytes = s.slice(3).match(/../g) || [];
+  }
+  if (bytes.length > 8 || !bytes.every(b => /^[0-9A-F]{2}$/.test(b))) return null;
+  return {id: parseInt(id, 16), ext: id.length === 8, data: bytes.map(b => parseInt(b, 16))};
+}
+
+// ---------- ELM327 session over any transport with write(str) and a data callback ----------
+class Elm {
+  constructor(transport) {
+    this.t = transport; this.buf = ''; this.lines = []; this.waiter = null;
+    this.monitoring = false; this.onFrame = () => {}; this.onRaw = () => {}; this.onMonitorEnd = null;
+    transport.onData = text => this.feed(text);
+  }
+  feed(text) {
+    this.buf += text;
+    let i;
+    while ((i = this.buf.search(/[\r\n>]/)) >= 0) {
+      const ch = this.buf[i], line = this.buf.slice(0, i); this.buf = this.buf.slice(i + 1);
+      if (line.trim()) this.handleLine(line.trim());
+      if (ch === '>') this.prompt();
+    }
+  }
+  handleLine(line) {
+    this.onRaw(line);
+    if (this.monitoring) { const f = parseFrameLine(line); if (f) { this.onFrame(f); return; } }
+    this.lines.push(line);
+  }
+  prompt() {
+    if (this.monitoring) { this.monitoring = false; const cb = this.onMonitorEnd; this.onMonitorEnd = null; cb && cb(this.lines.splice(0)); }
+    const w = this.waiter; this.waiter = null; w && w.resolve(this.lines.splice(0));
+  }
+  waitPrompt(ms) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { if (this.waiter === entry) this.waiter = null; reject(new Error('Scanner did not answer')); }, ms);
+      const entry = {resolve: v => { clearTimeout(timer); resolve(v); }};
+      this.waiter = entry;
+    });
+  }
+  async cmd(c, ms = 2500) {
+    this.lines = [];
+    const p = this.waitPrompt(ms);
+    await this.t.write(c + '\r');
+    let out = await p;
+    if (out.some(l => l === '?') && !/^AT ?CSM/i.test(c)) { // a stray stop character can spoil one command; try once more
+      const p2 = this.waitPrompt(ms); await this.t.write(c + '\r'); out = await p2;
+    }
+    return out;
+  }
+  async init() {
+    let id = '';
+    try { id = (await this.cmd('ATZ', 4000)).find(l => /ELM|v\d/i.test(l)) || ''; } catch (e) { id = ''; }
+    for (const c of ['ATE0', 'ATL0', 'ATS1', 'ATH1', 'ATD0', 'ATSP6', 'ATCAF0', 'ATCFC0', 'ATCSM1']) {
+      try { await this.cmd(c); } catch (e) { /* older scanners skip some */ }
+    }
+    return id;
+  }
+  async voltage() { try { return (await this.cmd('ATRV')).find(l => /\d+(\.\d+)?V/i.test(l)) || ''; } catch (e) { return ''; } }
+  // filter: {id} for one ID, {block: 0..7} for a range of 256 IDs, {} for everything
+  async startMonitor(filter = {}) {
+    if (filter.id != null) await this.cmd('ATCRA' + hex(filter.id, 3));
+    else {
+      await this.cmd('ATCRA'); // clear the single-ID filter
+      if (filter.block != null) { await this.cmd('ATCF' + hex(filter.block << 8, 3)); await this.cmd('ATCM700'); }
+      else { await this.cmd('ATCF000'); await this.cmd('ATCM000'); }
+    }
+    this.lines = []; this.monitoring = true;
+    const ended = new Promise(r => { this.onMonitorEnd = r; });
+    await this.t.write('ATMA\r');
+    return ended; // resolves when the scanner stops by itself (buffer full) or when stopped
+  }
+  async stopMonitor() {
+    if (!this.monitoring) return;
+    const p = this.waitPrompt(2000);
+    await this.t.write('X'); // any character stops monitoring; never a bare CR, which would repeat ATMA
+    try { await p; } catch (e) { this.monitoring = false; }
+  }
+  // standard OBD-II mode 01 questions
+  async obd(pids) {
+    const out = {};
+    await this.cmd('ATCAF1'); await this.cmd('ATSH7DF');
+    try {
+      for (const pid of pids) {
+        let lines = [];
+        try { lines = await this.cmd('01' + hex(pid), 3000); } catch (e) { continue; }
+        for (const l of lines) {
+          const t = l.toUpperCase().split(/\s+/); const k = t.findIndex((x, j) => x === '41' && t[j + 1] === hex(pid));
+          if (k >= 0) { out[pid] = t.slice(k + 2).filter(x => /^[0-9A-F]{2}$/.test(x)).map(x => parseInt(x, 16)); break; }
+        }
+      }
+    } finally { await this.cmd('ATCAF0'); }
+    return out;
+  }
+  async send(id, data, count = 1, gap = 100) {
+    if (PROTECTED.has(id)) throw new Error('That ID is blocked');
+    if (!data.length || data.length > 8) throw new Error('Give 1 to 8 data bytes');
+    await this.cmd('ATSH' + hex(id, 3)); await this.cmd('ATR0');
+    try {
+      for (let n = 0; n < count; n++) { await this.cmd(data.map(b => hex(b)).join(' ')); if (n < count - 1) await sleep(gap); }
+    } finally { await this.cmd('ATR1'); }
+  }
+}
+
+function decodeObd(o) {
+  const r = {};
+  if (o[0x0C]?.length >= 2) r.rpm = (o[0x0C][0] * 256 + o[0x0C][1]) / 4;
+  if (o[0x0D]?.length >= 1) r.kmh = o[0x0D][0];
+  if (o[0x05]?.length >= 1) r.coolant = o[0x05][0] - 40;
+  if (o[0x11]?.length >= 1) r.throttle = o[0x11][0] * 100 / 255;
+  if (o[0x0F]?.length >= 1) r.intake = o[0x0F][0] - 40;
+  if (o[0x42]?.length >= 2) r.ecuV = (o[0x42][0] * 256 + o[0x42][1]) / 1000;
+  return r;
+}
+
+// ---------- Demo: a pretend ELM327 on a pretend bike ----------
+class DemoTransport {
+  constructor() { this.onData = () => {}; this.mon = null; this.cra = null; this.cf = 0; this.cm = 0; this.caf = false; this.r = true; this.t0 = Date.now(); this.btn = 0; }
+  async connect() { return 'Demo scanner (pretend bike)'; }
+  disconnect() { clearInterval(this.mon); this.mon = null; }
+  out(s) { setTimeout(() => this.onData(s), 15); }
+  bike() {
+    const t = (Date.now() - this.t0) / 1000, gear = 1 + Math.floor(t / 6) % 6, rpm = 1300 + 4200 * ((t % 6) / 6), kmh = gear * 18 + (rpm / 5500) * 18;
+    if (Math.random() < 0.02) this.btn = this.btn ? 0 : 0x10;
+    const r = Math.round(rpm * 4), k = Math.round(kmh * 10), cnt = Math.floor(t * 20) & 0xff;
+    return [
+      [0x518, [r & 255, r >> 8, k & 255, k >> 8, 0, 0]],
+      [0x540, [(gear << 4) | (t % 20 < 2 ? 8 : 0), 0, 0, 0, 0, 0, 0, 0]],
+      [0x208, [k & 255, (k >> 8) + 21, (k + 9) & 255, (k >> 8) + 21, 0x0F, 0x04, cnt, 0x1A]],
+      [0x2D0, [this.btn, 0, 0, 0]],
+      [0x110, [cnt, 0x40, 0x12, 0, 0, 0, 0, 0]],
+      [0x3A4, [0x5C, 0x01, 0, 0]],
+    ];
+  }
+  match(id) { return this.cra != null ? id === this.cra : ((id & this.cm) === (this.cf & this.cm)); }
+  async write(s) {
+    if (this.mon) { clearInterval(this.mon); this.mon = null; this.out('STOPPED\r\r>'); if (s === 'X') return; }
+    const c = s.replace(/\s|\r/g, '').toUpperCase();
+    if (!c) return;
+    if (c === 'ATZ') return this.out('\r\rELM327 v2.3\r\r>');
+    if (c === 'ATRV') return this.out((12.4 + Math.random() * 0.4).toFixed(1) + 'V\r\r>');
+    if (c.startsWith('ATCRA')) { this.cra = c.length > 5 ? parseInt(c.slice(5), 16) : null; return this.out('OK\r\r>'); }
+    if (c.startsWith('ATCF')) { this.cf = parseInt(c.slice(4), 16); return this.out('OK\r\r>'); }
+    if (c.startsWith('ATCM')) { this.cm = parseInt(c.slice(4), 16); return this.out('OK\r\r>'); }
+    if (c === 'ATCAF1' || c === 'ATCAF0') { this.caf = c.endsWith('1'); return this.out('OK\r\r>'); }
+    if (c === 'ATR0' || c === 'ATR1') { this.r = c.endsWith('1'); return this.out('OK\r\r>'); }
+    if (c === 'ATMA') {
+      let sent = 0; const unfiltered = this.cra == null && this.cm === 0;
+      this.mon = setInterval(() => {
+        const lines = this.bike().filter(([id]) => this.match(id)).map(([id, d]) => hex(id, 3) + ' ' + d.map(b => hex(b)).join(' ') + '\r');
+        sent += lines.length; this.onData(lines.join(''));
+        if (unfiltered && sent > 120) { clearInterval(this.mon); this.mon = null; this.out('BUFFER FULL\r\r>'); }
+      }, 40);
+      return;
+    }
+    if (c.startsWith('AT')) return this.out('OK\r\r>');
+    if (/^01[0-9A-F]{2}$/.test(c)) {
+      const pid = parseInt(c.slice(2), 16), b = this.bike(), r = b[0][1][0] | (b[0][1][1] << 8);
+      const ans = {0x0C: [r >> 8, r & 255], 0x0D: [Math.round((b[0][1][2] | (b[0][1][3] << 8)) / 10)], 0x05: [128], 0x11: [64], 0x0F: [62]}[pid];
+      return this.out(ans ? `7E8 0${2 + ans.length} 41 ${hex(pid)} ${ans.map(x => hex(x)).join(' ')}\r\r>` : 'NO DATA\r\r>');
+    }
+    if (/^[0-9A-F]+$/.test(c)) return this.out(this.r ? 'NO DATA\r\r>' : '\r>');
+    this.out('?\r\r>');
+  }
+}
+/*CORE-END*/
+
+// ---------- Web Bluetooth transport ----------
+class BleTransport {
+  constructor() { this.onData = () => {}; this.dev = null; this.tx = null; this.dec = new TextDecoder(); this.q = Promise.resolve(); }
+  async connect(all) {
+    if (!navigator.bluetooth) throw new Error('This browser has no Bluetooth. On an iPhone, open this page in the Bluefy browser.');
+    const optionalServices = PROFILES.map(p => p.svc);
+    const opts = all ? {acceptAllDevices: true, optionalServices}
+      : {filters: ['IOS-Vlink', 'IOS-VLINK', 'Vlink', 'VLINK', 'vLinker', 'ANDROID-VLINK', 'OBD', 'ELM', 'iCar', 'WiC'].map(namePrefix => ({namePrefix})), optionalServices};
+    this.dev = await navigator.bluetooth.requestDevice(opts);
+    this.dev.addEventListener('gattserverdisconnected', () => this.onClose && this.onClose());
+    const gatt = await this.dev.gatt.connect();
+    for (const p of PROFILES) {
+      try {
+        const svc = await gatt.getPrimaryService(p.svc);
+        const rx = await svc.getCharacteristic(p.rx), tx = p.tx === p.rx ? rx : await svc.getCharacteristic(p.tx);
+        rx.addEventListener('characteristicvaluechanged', e => this.onData(this.dec.decode(e.target.value)));
+        await rx.startNotifications();
+        this.tx = tx; this.profile = p.name;
+        return `${this.dev.name || 'Scanner'} (${p.name})`;
+      } catch (e) { /* try the next layout */ }
+    }
+    gatt.disconnect();
+    throw new Error('Connected, but this scanner uses a Bluetooth layout the page does not know yet.');
+  }
+  write(s) {
+    const bytes = new TextEncoder().encode(s);
+    this.q = this.q.then(async () => {
+      for (let i = 0; i < bytes.length; i += 20) {
+        const part = bytes.slice(i, i + 20);
+        if (this.tx.properties.writeWithoutResponse && this.tx.writeValueWithoutResponse) await this.tx.writeValueWithoutResponse(part);
+        else await this.tx.writeValue(part);
+      }
+    });
+    return this.q;
+  }
+  disconnect() { try { this.dev && this.dev.gatt.disconnect(); } catch (e) {} }
+}
+
+// ---------- App ----------
+const $ = id => document.getElementById(id);
+const S = {elm: null, tr: null, ids: new Map(), base: null, log: [], run: 0, busy: false, last: {}};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+function setState(text, cls) { const p = $('state'); p.textContent = text; p.className = 'pill ' + (cls || ''); }
+function stamp() { const d = new Date(); return d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0'); }
+function logLine(s) { S.log.push(stamp() + '  ' + s); if (S.log.length > 30000) S.log.splice(0, 5000); dirtyLog = true; }
+
+function onFrame(f) {
+  const now = performance.now(); let e = S.ids.get(f.id);
+  if (!e) { e = {id: f.id, data: f.data, count: 0, first: now, changed: f.data.map(() => 0)}; S.ids.set(f.id, e); }
+  f.data.forEach((b, i) => { if (e.data[i] !== b) e.changed[i] = now; });
+  e.data = f.data; e.count++; e.last = now;
+  if (f.id === 0x518 || f.id === 0x540) { const v = KNOWN[f.id].decode(f.data); if (v) Object.assign(S.last, v); }
+  dirty = true;
+}
+
+let dirty = false, dirtyLog = false;
+function render() {
+  if (dirty) {
+    dirty = false;
+    const v = S.last;
+    if (v.gear != null) $('gear').textContent = v.gear === 0 ? 'N' : v.gear;
+    if (v.rpm != null) { $('rpm').textContent = Math.round(v.rpm).toLocaleString(); $('rpmbar').style.width = Math.min(100, v.rpm / 100) + '%'; }
+    if (v.kmh != null) { $('spd').textContent = Math.round(v.kmh * 0.621371); $('kmh').textContent = v.kmh.toFixed(0); }
+    for (const [k, cls] of [['neutral', ''], ['stand', 'amb'], ['fuel', 'amb'], ['engine', 'red']]) if (v[k] != null) $('l-' + k).className = 'lamp' + (v[k] ? ' lit ' + cls : '');
+    const now = performance.now(), only = $('onlyChanged').checked;
+    let list = [...S.ids.values()].sort((a, b) => a.id - b.id);
+    if (only && S.base) list = list.filter(e => { const b = S.base.get(e.id); return !b || e.data.some((x, i) => x !== b[i]); });
+    $('idCount').textContent = S.ids.size;
+    $('rows').innerHTML = list.length ? list.map(e => {
+      const b = S.base && S.base.get(e.id), secs = Math.max(0.5, (e.last - e.first) / 1000);
+      const bytes = e.data.map((x, i) => `<s class="${now - e.changed[i] < 1500 ? 'c' : ''}${b && b[i] !== x ? ' b' : ''}">${hex(x)}</s>`).join('');
+      const d = describe(e.id, e.data);
+      return `<tr><td class="id">${hex(e.id, 3)}</td><td><span class="bytes">${bytes}</span>${d ? `<span class="${KNOWN[e.id] && KNOWN[e.id].decode(e.data) ? 'dec' : 'lbl'}">${esc(d)}</span>` : ''}</td><td class="num">${e.count}</td><td class="num rate">${(e.count / secs).toFixed(1)}</td></tr>`;
+    }).join('') : `<tr><td colspan="4" class="note">${only ? 'Nothing differs from the snapshot yet.' : 'Nothing yet.'}</td></tr>`;
+  }
+  if (dirtyLog && !$('tab-log').hidden && $('tab-log').classList.contains('show')) {
+    dirtyLog = false; const el = $('log'), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+    el.textContent = S.log.slice(-400).join('\n'); $('logCount').textContent = S.log.length; if (atEnd) el.scrollTop = el.scrollHeight;
+  }
+}
+setInterval(render, 250);
+
+function enable(on) {
+  for (const id of ['startBtn', 'obdBtn', 'baseBtn', 'markBtn']) $(id).disabled = !on;
+  $('sendBtn').disabled = !on;
+  $('connectBtn').textContent = on ? 'Disconnect' : 'Connect';
+}
+
+async function connect(tr, all) {
+  setState('Connecting…', 'busy');
+  try {
+    const name = await tr.connect(all);
+    tr.onClose = () => { stopAll(); enable(false); setState('Disconnected'); $('devInfo').textContent = 'The scanner disconnected.'; };
+    const elm = new Elm(tr); elm.onFrame = onFrame; elm.onRaw = l => logLine(l);
+    S.tr = tr; S.elm = elm;
+    const ver = await elm.init();
+    const v = await elm.voltage(); if (v) $('volt').textContent = v;
+    $('devInfo').textContent = `${name}. ${ver ? 'Reports ' + ver + '.' : ''} ${v ? 'Battery ' + v + ' at the plug.' : ''}`;
+    setState('Connected', 'on'); enable(true); logLine('# connected: ' + name);
+  } catch (e) {
+    setState('Not connected'); $('devInfo').textContent = e.message || String(e); alertBox(e.message || String(e));
+  }
+}
+function disconnect() { stopAll(); S.tr && S.tr.disconnect(); S.tr = S.elm = null; enable(false); setState('Not connected'); }
+function alertBox(msg) { $('modeNote').textContent = msg; }
+
+async function stopAll() { S.run++; $('stopBtn').disabled = true; $('startBtn').disabled = !S.elm; if (S.elm) { try { await S.elm.stopMonitor(); } catch (e) {} } }
+
+// Watch loop: switch between filters, dwell on each
+async function watch() {
+  const elm = S.elm; if (!elm) return;
+  await stopAll(); const run = ++S.run;
+  $('startBtn').disabled = true; $('stopBtn').disabled = false;
+  const mode = $('mode').value;
+  let plan;
+  if (mode === 'dash') plan = () => DASH_IDS.map(id => ({f: {id}, ms: id === 0x208 ? 300 : 450}));
+  else if (mode === 'one') {
+    const id = parseInt($('oneId').value, 16);
+    if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }
+    plan = () => [{f: {id}, ms: 3000}];
+  } else if (mode === 'discover') plan = () => [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500}));
+  else plan = () => { const ids = [...S.ids.keys()].sort((a, b) => a - b); return ids.length ? ids.map(id => ({f: {id}, ms: 400})) : [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500})); };
+  setState('Watching', 'on'); logLine('# watching: ' + $('mode').selectedOptions[0].text);
+  let lastV = performance.now();
+  while (run === S.run && S.elm === elm) {
+    for (const step of plan()) {
+      if (run !== S.run || S.elm !== elm) break;
+      try {
+        const ended = elm.startMonitor(step.f);
+        await Promise.race([ended, sleep(step.ms)]);
+        if (elm.monitoring) await elm.stopMonitor();
+      } catch (e) { logLine('# ' + e.message); await sleep(300); }
+    }
+    if (performance.now() - lastV > 15000 && run === S.run) { lastV = performance.now(); const v = await elm.voltage(); if (v) $('volt').textContent = v; }
+  }
+  if (S.elm) setState('Connected', 'on');
+}
+
+// ---------- Wiring ----------
+$('connectBtn').onclick = () => S.tr ? disconnect() : connect(new BleTransport(), false);
+$('allDevBtn').onclick = () => { if (S.tr) disconnect(); connect(new BleTransport(), true); };
+$('demoBtn').onclick = () => { if (S.tr) disconnect(); connect(new DemoTransport()); };
+$('startBtn').onclick = () => watch();
+$('stopBtn').onclick = () => stopAll();
+$('mode').onchange = () => { $('oneRow').style.display = $('mode').value === 'one' ? 'flex' : 'none'; };
+$('obdBtn').onclick = async () => {
+  const run = S.run; await stopAll(); $('obdBtn').disabled = true;
+  try {
+    const r = decodeObd(await S.elm.obd([0x0C, 0x0D, 0x05, 0x11, 0x0F, 0x42]));
+    $('o-rpm').textContent = r.rpm != null ? Math.round(r.rpm) : '–'; $('o-spd').textContent = r.kmh ?? '–';
+    $('o-clt').textContent = r.coolant ?? '–'; $('o-tps').textContent = r.throttle != null ? r.throttle.toFixed(0) : '–';
+    $('o-iat').textContent = r.intake ?? '–'; $('o-ecuv').textContent = r.ecuV != null ? r.ecuV.toFixed(1) : '–';
+    logLine('# engine values: ' + JSON.stringify(r));
+  } catch (e) { alertBox(e.message); }
+  $('obdBtn').disabled = !S.elm;
+};
+$('baseBtn').onclick = () => { S.base = new Map([...S.ids].map(([k, e]) => [k, e.data.slice()])); $('baseNote').textContent = `Snapshot taken at ${stamp()} with ${S.base.size} IDs. Press one button now.`; logLine('# snapshot'); dirty = true; };
+$('markBtn').onclick = () => { const n = (S.marks = (S.marks || 0) + 1); logLine('# MARKER ' + n); $('markBtn').textContent = 'Add marker (' + n + ')'; };
+$('onlyChanged').onchange = () => { dirty = true; };
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('sel', x === b));
+  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('show', s.id === 'tab-' + b.dataset.tab));
+  dirtyLog = true; render();
+});
+$('clearBtn').onclick = () => { S.log = []; dirtyLog = true; render(); };
+$('copyBtn').onclick = async () => { try { await navigator.clipboard.writeText(S.log.join('\n')); $('copyBtn').textContent = 'Copied'; } catch (e) { $('copyBtn').textContent = 'Copy failed'; } setTimeout(() => $('copyBtn').textContent = 'Copy log', 1500); };
+$('saveBtn').onclick = async () => {
+  const name = 'tiger-can-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.txt';
+  const file = new File([S.log.join('\n') + '\n'], name, {type: 'text/plain'});
+  try { if (navigator.canShare && navigator.canShare({files: [file]})) return await navigator.share({files: [file], title: name}); } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+};
+$('allowSend').onchange = () => { $('sendBox').style.display = $('allowSend').checked ? 'block' : 'none'; };
+let pending = null;
+$('sendBtn').onclick = () => {
+  const id = parseInt($('sId').value, 16), data = $('sData').value.trim().split(/[\s,]+/).filter(Boolean).map(x => parseInt(x, 16));
+  const count = Math.max(1, Math.min(50, +$('sCount').value || 1)), gap = Math.max(20, Math.min(2000, +$('sGap').value || 100));
+  if (!(id >= 0 && id <= 0x7FF)) return alertSend('Type an ID in hex, from 000 to 7FF.');
+  if (PROTECTED.has(id)) return alertSend('That is an immobiliser message, so it stays blocked.');
+  if (!data.length || data.length > 8 || data.some(x => !(x >= 0 && x <= 255))) return alertSend('Give 1 to 8 bytes in hex, like 01 00 FF.');
+  pending = {id, data, count, gap};
+  $('sendSummary').textContent = `${hex(id, 3)}  ${data.map(b => hex(b)).join(' ')}  × ${count}${count > 1 ? `, every ${gap} ms` : ''}`;
+  $('standOk').checked = false; $('sendGo').disabled = true; $('sendModal').classList.add('show');
+};
+function alertSend(m) { $('sendSummary').textContent = m; $('standOk').checked = false; $('sendGo').disabled = true; pending = null; $('sendModal').classList.add('show'); }
+$('standOk').onchange = () => { $('sendGo').disabled = !($('standOk').checked && pending); };
+$('sendCancel').onclick = () => { $('sendModal').classList.remove('show'); pending = null; };
+$('sendGo').onclick = async () => {
+  const p = pending; $('sendModal').classList.remove('show'); pending = null;
+  if (!p || !S.elm || !$('allowSend').checked) return;
+  await stopAll();
+  try { await S.elm.send(p.id, p.data, p.count, p.gap); logLine(`# SENT ${hex(p.id, 3)} ${p.data.map(b => hex(b)).join(' ')} x${p.count}`); alertBox('Sent. Start watching again to see the effect.'); }
+  catch (e) { alertBox('Not sent: ' + e.message); }
+};
+if (!navigator.bluetooth) $('devInfo').textContent = 'This browser has no Bluetooth. On an iPhone, open this page in the Bluefy browser. Demo mode works anywhere.';
+}
+</script>
+</body>
+</html>

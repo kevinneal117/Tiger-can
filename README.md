@@ -1,0 +1,62 @@
+# Tiger CAN: phone tool for the 2018 Tiger 1200
+
+A one-page tool (`index.html`) that talks to a Vgate iCar Pro Bluetooth 4.0 scanner and shows the Tiger's CAN bus on your phone. It only listens unless you turn sending on.
+
+## Safety first
+
+**Only send messages with the bike stationary: on its stand, engine off or idling.** The Tiger's ABS, throttle, dash and lights all talk on this bus, and a sent message can change what they do. Sending is off every time the page opens, needs a tick to turn on, and asks you to confirm the bike is on its stand before each send. The immobiliser messages (591 and 603) can never be sent from the page.
+
+## What you need
+
+- **The Vgate iCar Pro Bluetooth 4.0** you already own.
+- **On an iPhone: the free Bluefy browser** from the App Store. Safari has no Bluetooth for web pages, and Bluefy does.
+- **On Android:** Chrome, nothing to install.
+- **The page on an https:// address.** Bluetooth only works for pages served over https. The easy free way is GitHub Pages (a public page). Open `index.html` on any computer and use **More > Try demo mode** to see it before hosting.
+
+## Plug in
+
+1. Take off the rider's seat. The 16-pin diagnostic plug is underneath.
+2. Push the Vgate in, then turn the ignition on. The engine can stay off.
+3. Don't pair the scanner in the iPhone's Bluetooth settings. The page connects to it itself.
+
+## Use it
+
+1. Open the page in Bluefy and tap **Connect**. Pick **IOS-Vlink** from the list. If it isn't there, use **More > Show every Bluetooth device**.
+2. The page shows the scanner version and the battery voltage at the plug.
+3. **Dash tab:** tap **Start watching** to see gear, RPM, speed and the neutral, side stand, fuel and engine lamps. **Ask the engine computer** reads standard engine values (coolant, throttle and so on), the same way Car Scanner does.
+4. **Messages tab:** every message ID seen, its bytes, and how often it arrives. Bytes flash amber when they change.
+   - To find what a handlebar button does: pick **Discover all IDs** on the Dash tab and let it run a minute. Then switch to **Cycle through every ID found**, take a snapshot, press the button, and tick **Show only messages that differ**. Changed bytes get a red outline.
+5. **Log tab:** every line from the scanner with a timestamp. **Save log** shares it as a text file. Use **Add marker** before you press a button so you can find the moment later.
+
+The scanner can't pass on the whole bus at once (it fills up and stops), so the page watches a few IDs at a time and switches between them. Fast changes can be missed between switches.
+
+## Message IDs
+
+These were worked out by Tiger 800 and 900 owners. They are likely on the 1200 but **not confirmed**, so check them against your own dash.
+
+| ID | What it carries | Confidence |
+|---|---|---|
+| 518 | Bytes 0-1: RPM x4. Bytes 2-3: speed in km/h x10 (low byte first) | Likely |
+| 540 | Byte 0 top half: gear (0 = neutral). Bottom half: 1 fuel, 2 neutral lamp, 4 engine lamp, 8 side stand down | Likely |
+| 208 | Front and rear wheel sensor counts, ABS and traction status, a counter | Likely |
+| 591, 603 | Immobiliser. Read only, never sent | Known |
+| Switch cubes | Not known yet. Use the snapshot method above to find them | Unknown |
+
+Bus details: 500 kbit/s, 11-bit IDs, pins 6 (CAN high) and 14 (CAN low) of the diagnostic plug.
+
+## Try something today with Car Scanner
+
+1. Install **Car Scanner ELM OBD2** (free) from the App Store.
+2. Plug the Vgate in, ignition on.
+3. In Car Scanner, open **Settings > Adapter** and choose the Bluetooth 4.0 / BLE connection, then pick **IOS-Vlink**. Use the generic OBD-II car profile.
+4. Tap **Connect**, then open **Dashboard** or **All sensors**. You'll see whatever standard values the Tiger answers, such as RPM, coolant and throttle.
+
+Car Scanner only shows standard engine values. The Tiger's own messages (gear, switches, ABS) need this page.
+
+## Later: WiCAN
+
+The page keeps the scanner connection separate from everything else, so a WiCAN (MeatPi, about $42) can be added as a second connection later. A WiCAN sees the whole bus at once instead of a few IDs at a time and has a listen-only mode built in.
+
+## Files
+
+- `index.html`: the whole tool in one file. No internet needed after it loads, and nothing leaves your phone.
