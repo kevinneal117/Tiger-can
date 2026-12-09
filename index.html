@@ -174,6 +174,14 @@ label.chk input{width:24px;min-height:24px;height:24px;flex:none;margin-top:2px}
       <button id="demoBtn">Try demo mode</button>
     </div>
     <p class="note">Use "Show every Bluetooth device" if your scanner doesn't appear under Connect. Demo mode runs a pretend bike so you can try the page anywhere.</p>
+    <p class="note">If the Bluetooth link drops, the page reconnects to the same scanner by itself, carries on watching, and marks the gap in the log with LINK LOST and LINK BACK lines.</p>
+    <div id="demoDrop" style="display:none">
+      <div class="row" style="margin-top:8px">
+        <button id="dropStall">Pretend the link goes quiet</button>
+        <button id="dropGatt">Pretend the link drops</button>
+      </div>
+      <p class="note">Demo only: cuts the pretend link for 8 seconds so you can watch the page recover.</p>
+    </div>
   </div>
   <div class="card">
     <h2>Sending messages</h2>
@@ -241,6 +249,23 @@ const DASH_IDS = [0x518, 0x540, 0x208];
 
 const hex = (n, w = 2) => n.toString(16).toUpperCase().padStart(w, '0');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Bluetooth errors on iPhone browsers sometimes arrive as plain strings or objects with no message; always get words out of them
+function errText(e) {
+  if (e == null) return 'unknown error';
+  if (typeof e === 'string') return e || 'unknown error';
+  const m = e.message ? String(e.message) : '', n = e.name && e.name !== 'Error' ? String(e.name) : '';
+  if (m || n) return n && m && !m.startsWith(n) ? `${n}: ${m}` : (m || n);
+  let t = ''; try { t = JSON.stringify(e); } catch (x) {}
+  if (t && t !== '{}') return t;
+  t = String(e); return t && t !== '[object Object]' ? t : 'unknown error';
+}
+const asError = e => e instanceof Error && e.message ? e : Object.assign(new Error(errText(e)), {name: (e && e.name) || 'Error', cause: e});
+function withTimeout(p, ms, msg) {
+  let timer; const t = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(msg)), ms); });
+  return Promise.race([p, t]).finally(() => clearTimeout(timer));
+}
+const clock = t => { const d = new Date(t); return d.toTimeString().slice(0, 8); };
+function span(ms) { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; }
 
 function describe(id, data) {
   const k = KNOWN[id]; if (!k) return '';
@@ -273,10 +298,16 @@ function parseFrameLine(line) {
 class Elm {
   constructor(transport) {
     this.t = transport; this.buf = ''; this.lines = []; this.waiter = null;
-    this.monitoring = false; this.onFrame = () => {}; this.onRaw = () => {}; this.onMonitorEnd = null;
+    this.monitoring = false; this.onFrame = () => {}; this.onRaw = () => {}; this.onMonitorEnd = null; this.lastRx = 0;
     transport.onData = text => this.feed(text);
   }
+  // forget everything half-done, for example after the Bluetooth link dropped mid-command
+  reset() {
+    this.buf = ''; this.lines = []; this.waiter = null;
+    if (this.monitoring || this.onMonitorEnd) { this.monitoring = false; const cb = this.onMonitorEnd; this.onMonitorEnd = null; cb && cb([]); }
+  }
   feed(text) {
+    this.lastRx = Date.now();
     this.buf += text;
     let i;
     while ((i = this.buf.search(/[\r\n>]/)) >= 0) {
@@ -301,19 +332,34 @@ class Elm {
       this.waiter = entry;
     });
   }
+  async send1(c, ms) {
+    const p = this.waitPrompt(ms); p.catch(() => {});
+    try { await this.t.write(c); } catch (e) { this.waiter = null; throw asError(e); }
+    return p;
+  }
   async cmd(c, ms = 2500) {
     this.lines = [];
-    const p = this.waitPrompt(ms);
-    await this.t.write(c + '\r');
-    let out = await p;
+    let out = await this.send1(c + '\r', ms);
     if (out.some(l => l === '?') && !/^AT ?CSM/i.test(c)) { // a stray stop character can spoil one command; try once more
-      const p2 = this.waitPrompt(ms); await this.t.write(c + '\r'); out = await p2;
+      out = await this.send1(c + '\r', ms);
     }
     return out;
   }
+  // true if the scanner answers at all. If it was still monitoring, the first letter stops it.
+  async ping(ms = 1500) {
+    this.reset();
+    try { await this.send1('ATI\r', ms); } catch (e) { return false; }
+    await sleep(250); this.reset(); // let any leftover answer arrive, then drop it
+    return true;
+  }
   async init() {
     let id = '';
-    try { id = (await this.cmd('ATZ', 4000)).find(l => /ELM|v\d/i.test(l)) || ''; } catch (e) { id = ''; }
+    const atz = async () => (await this.cmd('ATZ', 4000)).find(l => /ELM|v\d/i.test(l)) || '';
+    try { id = await atz(); } catch (e) { id = ''; }
+    if (!id) { // a scanner left monitoring eats the first ATZ as its stop character
+      await sleep(300); this.reset();
+      try { id = await atz(); } catch (e) { id = ''; }
+    }
     for (const c of ['ATE0', 'ATL0', 'ATS1', 'ATH1', 'ATD0', 'ATSP6', 'ATCAF0', 'ATCFC0', 'ATCSM1']) {
       try { await this.cmd(c); } catch (e) { /* older scanners skip some */ }
     }
@@ -330,14 +376,13 @@ class Elm {
     }
     this.lines = []; this.monitoring = true;
     const ended = new Promise(r => { this.onMonitorEnd = r; });
-    await this.t.write('ATMA\r');
-    return ended; // resolves when the scanner stops by itself (buffer full) or when stopped
+    try { await this.t.write('ATMA\r'); } catch (e) { this.monitoring = false; this.onMonitorEnd = null; throw asError(e); }
+    return {ended}; // ended resolves when the scanner stops by itself (buffer full) or when stopped
   }
   async stopMonitor() {
     if (!this.monitoring) return;
-    const p = this.waitPrompt(2000);
-    await this.t.write('X'); // any character stops monitoring; never a bare CR, which would repeat ATMA
-    try { await p; } catch (e) { this.monitoring = false; }
+    // any character stops monitoring; never a bare CR, which would repeat ATMA
+    try { await this.send1('X', 2000); } catch (e) { this.reset(); throw asError(e); }
   }
   // standard OBD-II mode 01 questions
   async obd(pids) {
@@ -378,10 +423,25 @@ function decodeObd(o) {
 
 // ---------- Demo: a pretend ELM327 on a pretend bike ----------
 class DemoTransport {
-  constructor() { this.onData = () => {}; this.mon = null; this.cra = null; this.cf = 0; this.cm = 0; this.caf = false; this.r = true; this.t0 = Date.now(); this.btn = 0; }
-  async connect() { return 'Demo scanner (pretend bike)'; }
-  disconnect() { clearInterval(this.mon); this.mon = null; }
-  out(s) { setTimeout(() => this.onData(s), 15); }
+  constructor() { this.onData = () => {}; this.onClose = null; this.mon = null; this.cra = null; this.cf = 0; this.cm = 0; this.caf = false; this.r = true; this.t0 = Date.now(); this.btn = 0; this.link = 'up'; this.backAt = 0; }
+  async connect() { this.link = 'up'; return 'Demo scanner (pretend bike)'; }
+  get connected() { return this.link !== 'gone'; }
+  async reconnect() {
+    await sleep(300);
+    if (Date.now() < this.backAt) throw new DOMException('Bluetooth device is no longer in range.', 'NetworkError');
+    this.link = 'up';
+    return 'Demo scanner (pretend bike)';
+  }
+  disconnect() { clearInterval(this.mon); this.mon = null; this.link = 'gone'; }
+  // Pretend the Bluetooth link drops for ms milliseconds. 'stall': the link goes quiet without the phone noticing
+  // (what the 9 December ride log shows); 'gatt': the phone reports the disconnect. Either way the scanner itself
+  // carries on monitoring, so the first character after reconnecting only stops it.
+  dropout(kind = 'stall', ms = 8000) {
+    this.backAt = Date.now() + ms;
+    this.link = kind === 'gatt' ? 'gone' : 'stalled';
+    if (kind === 'gatt') setTimeout(() => this.onClose && this.onClose(), 50);
+  }
+  out(s) { setTimeout(() => { if (this.link === 'up') this.onData(s); }, 15); }
   bike() {
     const t = (Date.now() - this.t0) / 1000, gear = 1 + Math.floor(t / 6) % 6, rpm = 1300 + 4200 * ((t % 6) / 6), kmh = gear * 18 + (rpm / 5500) * 18;
     if (Math.random() < 0.02) this.btn = this.btn ? 0 : 0x10;
@@ -397,7 +457,9 @@ class DemoTransport {
   }
   match(id) { return this.cra != null ? id === this.cra : ((id & this.cm) === (this.cf & this.cm)); }
   async write(s) {
-    if (this.mon) { clearInterval(this.mon); this.mon = null; this.out('STOPPED\r\r>'); if (s === 'X') return; }
+    if (this.link === 'stalled') { await sleep(1800); throw 'GATT operation failed'; } // Bluefy-style: not an Error, no message
+    if (this.link === 'gone') throw new DOMException('GATT Server is disconnected. Cannot perform GATT operations.', 'NetworkError');
+    if (this.mon) { clearInterval(this.mon); this.mon = null; this.out('STOPPED\r\r>'); return; } // the stopping character and the rest of that write are dropped
     const c = s.replace(/\s|\r/g, '').toUpperCase();
     if (!c) return;
     if (c === 'ATZ') return this.out('\r\rELM327 v2.3\r\r>');
@@ -411,6 +473,7 @@ class DemoTransport {
       let sent = 0; const unfiltered = this.cra == null && this.cm === 0;
       this.mon = setInterval(() => {
         const lines = this.bike().filter(([id]) => this.match(id)).map(([id, d]) => hex(id, 3) + ' ' + d.map(b => hex(b)).join(' ') + '\r');
+        if (this.link !== 'up') return; // the scanner keeps monitoring, but nothing reaches the phone
         sent += lines.length; this.onData(lines.join(''));
         if (unfiltered && sent > 120) { clearInterval(this.mon); this.mon = null; this.out('BUFFER FULL\r\r>'); }
       }, 40);
@@ -430,7 +493,11 @@ class DemoTransport {
 
 // ---------- Web Bluetooth transport ----------
 class BleTransport {
-  constructor() { this.onData = () => {}; this.dev = null; this.tx = null; this.dec = new TextDecoder(); this.q = Promise.resolve(); }
+  constructor() {
+    this.onData = () => {}; this.onClose = null; this.dev = null; this.tx = null; this.dec = new TextDecoder(); this.q = Promise.resolve();
+    this.notify = e => this.onData(this.dec.decode(e.target.value));
+  }
+  get connected() { return !!(this.dev && this.dev.gatt && this.dev.gatt.connected); }
   async connect(all) {
     if (!navigator.bluetooth) throw new Error('This browser has no Bluetooth. On an iPhone, open this page in the Bluefy browser.');
     const optionalServices = PROFILES.map(p => p.svc);
@@ -438,37 +505,52 @@ class BleTransport {
       : {filters: ['IOS-Vlink', 'IOS-VLINK', 'Vlink', 'VLINK', 'vLinker', 'ANDROID-VLINK', 'OBD', 'ELM', 'iCar', 'WiC'].map(namePrefix => ({namePrefix})), optionalServices};
     this.dev = await navigator.bluetooth.requestDevice(opts);
     this.dev.addEventListener('gattserverdisconnected', () => this.onClose && this.onClose());
-    const gatt = await this.dev.gatt.connect();
-    for (const p of PROFILES) {
+    return this.open();
+  }
+  // Connect (again) to the scanner picked earlier. No picker, so it can run without a tap where the browser allows it.
+  async reconnect() {
+    if (!this.dev) throw new Error('No scanner picked yet');
+    if (this.dev.gatt.connected) { try { this.dev.gatt.disconnect(); } catch (e) {} await sleep(600); } // start a fresh link when the old one went quiet
+    return this.open();
+  }
+  async open() {
+    this.tx = null; this.q = Promise.resolve();
+    const gatt = await withTimeout(this.dev.gatt.connect(), 12000, 'The scanner did not accept the Bluetooth connection');
+    const order = this.profile ? [...PROFILES].sort((a, b) => (b.name === this.profile) - (a.name === this.profile)) : PROFILES;
+    for (const p of order) {
       try {
         const svc = await gatt.getPrimaryService(p.svc);
         const rx = await svc.getCharacteristic(p.rx), tx = p.tx === p.rx ? rx : await svc.getCharacteristic(p.tx);
-        rx.addEventListener('characteristicvaluechanged', e => this.onData(this.dec.decode(e.target.value)));
+        rx.removeEventListener('characteristicvaluechanged', this.notify);
+        rx.addEventListener('characteristicvaluechanged', this.notify);
         await rx.startNotifications();
         this.tx = tx; this.profile = p.name;
         return `${this.dev.name || 'Scanner'} (${p.name})`;
       } catch (e) { /* try the next layout */ }
     }
-    gatt.disconnect();
+    try { gatt.disconnect(); } catch (e) {}
     throw new Error('Connected, but this scanner uses a Bluetooth layout the page does not know yet.');
   }
   write(s) {
     const bytes = new TextEncoder().encode(s);
-    this.q = this.q.then(async () => {
+    // Each write waits for the one before, but a failed write must not fail every write after it
+    const job = this.q.catch(() => {}).then(async () => {
+      if (!this.tx || !this.connected) throw new Error('Bluetooth link to the scanner is down');
       for (let i = 0; i < bytes.length; i += 20) {
         const part = bytes.slice(i, i + 20);
-        if (this.tx.properties.writeWithoutResponse && this.tx.writeValueWithoutResponse) await this.tx.writeValueWithoutResponse(part);
-        else await this.tx.writeValue(part);
+        const w = this.tx.properties.writeWithoutResponse && this.tx.writeValueWithoutResponse ? this.tx.writeValueWithoutResponse(part) : this.tx.writeValue(part);
+        try { await withTimeout(w, 4000, 'Bluetooth write got no answer for 4 s'); } catch (e) { throw asError(e); }
       }
     });
-    return this.q;
+    this.q = job;
+    return job;
   }
   disconnect() { try { this.dev && this.dev.gatt.disconnect(); } catch (e) {} }
 }
 
 // ---------- App ----------
 const $ = id => document.getElementById(id);
-const S = {elm: null, tr: null, ids: new Map(), base: null, log: [], run: 0, busy: false, last: {}};
+const S = {elm: null, tr: null, ids: new Map(), base: null, log: [], run: 0, busy: false, last: {}, recovering: null, tapWait: null};
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
 function setState(text, cls) { const p = $('state'); p.textContent = text; p.className = 'pill ' + (cls || ''); }
@@ -514,14 +596,14 @@ setInterval(render, 250);
 function enable(on) {
   for (const id of ['startBtn', 'obdBtn', 'baseBtn', 'markBtn']) $(id).disabled = !on;
   $('sendBtn').disabled = !on;
-  $('connectBtn').textContent = on ? 'Disconnect' : 'Connect';
+  $('connectBtn').textContent = S.tr ? 'Disconnect' : 'Connect';
 }
 
 async function connect(tr, all) {
   setState('Connecting…', 'busy');
   try {
     const name = await tr.connect(all);
-    tr.onClose = () => { stopAll(); enable(false); setState('Disconnected'); $('devInfo').textContent = 'The scanner disconnected.'; };
+    tr.onClose = () => { if (S.tr === tr) recover('the phone reported that the Bluetooth link dropped'); };
     const elm = new Elm(tr); elm.onFrame = onFrame; elm.onRaw = l => logLine(l);
     S.tr = tr; S.elm = elm;
     const ver = await elm.init();
@@ -529,17 +611,75 @@ async function connect(tr, all) {
     $('devInfo').textContent = `${name}. ${ver ? 'Reports ' + ver + '.' : ''} ${v ? 'Battery ' + v + ' at the plug.' : ''}`;
     setState('Connected', 'on'); enable(true); logLine('# connected: ' + name);
   } catch (e) {
-    setState('Not connected'); $('devInfo').textContent = e.message || String(e); alertBox(e.message || String(e));
+    const m = errText(e);
+    if (S.tr === tr) { S.tr = S.elm = null; try { tr.disconnect(); } catch (x) {} }
+    enable(false); setState('Not connected'); $('devInfo').textContent = m; alertBox(m);
   }
 }
-function disconnect() { stopAll(); S.tr && S.tr.disconnect(); S.tr = S.elm = null; enable(false); setState('Not connected'); }
+function disconnect() {
+  const tr = S.tr; stopAll(); S.tr = S.elm = null; // cleared first, so the disconnect below isn't taken for a dropout
+  if (S.tapWait) { S.tapWait(null); S.tapWait = null; }
+  tr && tr.disconnect(); enable(false); setState('Not connected'); logLine('# disconnected');
+}
 function alertBox(msg) { $('modeNote').textContent = msg; }
 
-async function stopAll() { S.run++; $('stopBtn').disabled = true; $('startBtn').disabled = !S.elm; if (S.elm) { try { await S.elm.stopMonitor(); } catch (e) {} } }
+async function stopAll() { S.run++; $('stopBtn').disabled = true; $('startBtn').disabled = !S.elm || !!S.recovering; if (S.elm && !S.recovering) { try { await S.elm.stopMonitor(); } catch (e) {} } }
+
+// The link to the scanner went down or stopped answering: mark the gap in the log, then keep reconnecting to the
+// same scanner (no picker) until it answers again, or until you tap Disconnect. Watching carries on afterwards.
+function recover(reason) {
+  if (S.recovering) return S.recovering;
+  const tr = S.tr, elm = S.elm; if (!tr || !elm) return Promise.resolve(false);
+  let settle; S.recovering = new Promise(r => { settle = r; }); // set before any await, so a second report of the same drop joins this one
+  (async () => {
+    const lostAt = Date.now(), lastRx = elm.lastRx;
+    logLine(`# LINK LOST at ${clock(lostAt)}: ${reason}.` + (lastRx ? ` Last data from the scanner at ${clock(lastRx)}.` : '') + ' Reconnecting by itself.');
+    setState('Reconnecting…', 'busy'); enable(false);
+    $('connectBtn').textContent = 'Disconnect';
+    alertBox(`The link to the scanner dropped at ${clock(lostAt)}. Reconnecting by itself; you don't need to tap anything.`);
+    let attempt = 0, delay = 1000, lastErr = '';
+    while (S.tr === tr) {
+      attempt++;
+      try {
+        let name;
+        try { name = await tr.reconnect(); }
+        catch (e) {
+          if (!/SecurityError|NotAllowedError|gesture/i.test(errText(e)) || S.tr !== tr) throw e;
+          // this browser only reconnects after a tap
+          logLine('# this browser needs a tap to reconnect: ' + errText(e));
+          setState('Tap Reconnect', 'busy'); $('connectBtn').textContent = 'Reconnect';
+          alertBox(`The link to the scanner dropped at ${clock(lostAt)}. Tap Reconnect to join the same scanner again.`);
+          const p = await new Promise(r => { S.tapWait = r; });
+          if (!p || S.tr !== tr) break;
+          setState('Reconnecting…', 'busy'); $('connectBtn').textContent = 'Disconnect';
+          name = await p;
+        }
+        if (S.tr !== tr) break;
+        elm.reset();
+        const ver = await elm.init();
+        if (!(await elm.ping(2500))) throw new Error('the scanner did not answer after reconnecting');
+        const back = Date.now();
+        logLine(`# LINK BACK at ${clock(back)}, ${span(back - (lastRx || lostAt))} after the last data (${attempt} ${attempt === 1 ? 'try' : 'tries'}). No bus data was logged from ${clock(lastRx || lostAt)} to ${clock(back)}.`);
+        $('devInfo').textContent = `${name}. ${ver ? 'Reports ' + ver + '.' : ''} Reconnected at ${clock(back)}.`;
+        alertBox(`The link dropped at ${clock(lostAt)} and came back at ${clock(back)}. The gap is marked in the log.`);
+        setState('Connected', 'on');
+        return true;
+      } catch (e) {
+        if (S.tr !== tr) break;
+        const m = errText(e);
+        if (m !== lastErr || attempt % 10 === 0) logLine(`# still reconnecting (try ${attempt}): ${m}`);
+        lastErr = m;
+        await sleep(delay); delay = Math.min(delay * 2, 5000);
+      }
+    }
+    return false;
+  })().catch(() => false).then(ok => { S.recovering = null; if (S.tr === tr) { enable(true); $('startBtn').disabled = !$('stopBtn').disabled; } settle(ok); });
+  return S.recovering;
+}
 
 // Watch loop: switch between filters, dwell on each
 async function watch() {
-  const elm = S.elm; if (!elm) return;
+  const elm = S.elm; if (!elm || S.recovering) return;
   await stopAll(); const run = ++S.run;
   $('startBtn').disabled = true; $('stopBtn').disabled = false;
   const mode = $('mode').value;
@@ -553,24 +693,40 @@ async function watch() {
   else plan = () => { const ids = [...S.ids.keys()].sort((a, b) => a - b); return ids.length ? ids.map(id => ({f: {id}, ms: 400})) : [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500})); };
   setState('Watching', 'on'); logLine('# watching: ' + $('mode').selectedOptions[0].text);
   let lastV = performance.now();
-  while (run === S.run && S.elm === elm) {
+  const live = () => run === S.run && S.elm === elm;
+  while (live()) {
     for (const step of plan()) {
-      if (run !== S.run || S.elm !== elm) break;
+      if (!live()) break;
+      if (S.recovering) { if (!(await S.recovering) || !live()) break; setState('Watching', 'on'); }
       try {
-        const ended = elm.startMonitor(step.f);
+        const {ended} = await elm.startMonitor(step.f);
         await Promise.race([ended, sleep(step.ms)]);
         if (elm.monitoring) await elm.stopMonitor();
-      } catch (e) { logLine('# ' + e.message); await sleep(300); }
+      } catch (e) {
+        if (!live()) break;
+        const m = errText(e);
+        if (S.recovering) continue;
+        // one hiccup, or is the link gone? Ask the scanner something short to find out.
+        if (await elm.ping()) { logLine(`# scanner hiccup: ${m}. It still answers, so watching carries on.`); await sleep(300); continue; }
+        if (!live()) break;
+        if (!(await recover(m)) || !live()) break;
+        setState('Watching', 'on');
+      }
     }
-    if (performance.now() - lastV > 15000 && run === S.run) { lastV = performance.now(); const v = await elm.voltage(); if (v) $('volt').textContent = v; }
+    if (performance.now() - lastV > 15000 && live() && !S.recovering) { lastV = performance.now(); const v = await elm.voltage(); if (v) $('volt').textContent = v; }
   }
-  if (S.elm) setState('Connected', 'on');
+  if (S.elm && !S.recovering) setState('Connected', 'on');
 }
 
 // ---------- Wiring ----------
-$('connectBtn').onclick = () => S.tr ? disconnect() : connect(new BleTransport(), false);
-$('allDevBtn').onclick = () => { if (S.tr) disconnect(); connect(new BleTransport(), true); };
-$('demoBtn').onclick = () => { if (S.tr) disconnect(); connect(new DemoTransport()); };
+$('connectBtn').onclick = () => {
+  if (S.tapWait && S.tr) { const r = S.tapWait; S.tapWait = null; const p = S.tr.reconnect(); p.catch(() => {}); return r(p); } // tap to reconnect the same scanner
+  S.tr ? disconnect() : connect(new BleTransport(), false);
+};
+$('allDevBtn').onclick = () => { if (S.tr) disconnect(); $('demoDrop').style.display = 'none'; connect(new BleTransport(), true); };
+$('demoBtn').onclick = async () => { if (S.tr) disconnect(); await connect(new DemoTransport()); $('demoDrop').style.display = S.tr instanceof DemoTransport ? 'block' : 'none'; };
+$('dropStall').onclick = () => { if (S.tr instanceof DemoTransport) { logLine('# demo: link goes quiet for 8 s'); S.tr.dropout('stall', 8000); } };
+$('dropGatt').onclick = () => { if (S.tr instanceof DemoTransport) { logLine('# demo: link drops for 8 s'); S.tr.dropout('gatt', 8000); } };
 $('startBtn').onclick = () => watch();
 $('stopBtn').onclick = () => stopAll();
 $('mode').onchange = () => { $('oneRow').style.display = $('mode').value === 'one' ? 'flex' : 'none'; };
@@ -582,7 +738,7 @@ $('obdBtn').onclick = async () => {
     $('o-clt').textContent = r.coolant ?? '–'; $('o-tps').textContent = r.throttle != null ? r.throttle.toFixed(0) : '–';
     $('o-iat').textContent = r.intake ?? '–'; $('o-ecuv').textContent = r.ecuV != null ? r.ecuV.toFixed(1) : '–';
     logLine('# engine values: ' + JSON.stringify(r));
-  } catch (e) { alertBox(e.message); }
+  } catch (e) { alertBox(errText(e)); }
   $('obdBtn').disabled = !S.elm;
 };
 $('baseBtn').onclick = () => { S.base = new Map([...S.ids].map(([k, e]) => [k, e.data.slice()])); $('baseNote').textContent = `Snapshot taken at ${stamp()} with ${S.base.size} IDs. Press one button now.`; logLine('# snapshot'); dirty = true; };
@@ -618,10 +774,10 @@ $('standOk').onchange = () => { $('sendGo').disabled = !($('standOk').checked &&
 $('sendCancel').onclick = () => { $('sendModal').classList.remove('show'); pending = null; };
 $('sendGo').onclick = async () => {
   const p = pending; $('sendModal').classList.remove('show'); pending = null;
-  if (!p || !S.elm || !$('allowSend').checked) return;
+  if (!p || !S.elm || S.recovering || !$('allowSend').checked) return;
   await stopAll();
   try { await S.elm.send(p.id, p.data, p.count, p.gap); logLine(`# SENT ${hex(p.id, 3)} ${p.data.map(b => hex(b)).join(' ')} x${p.count}`); alertBox('Sent. Start watching again to see the effect.'); }
-  catch (e) { alertBox('Not sent: ' + e.message); }
+  catch (e) { alertBox('Not sent: ' + errText(e)); }
 };
 if (!navigator.bluetooth) $('devInfo').textContent = 'This browser has no Bluetooth. On an iPhone, open this page in the Bluefy browser. Demo mode works anywhere.';
 }

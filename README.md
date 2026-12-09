@@ -28,6 +28,8 @@ A one-page tool (`index.html`) that talks to a Vgate iCar Pro Bluetooth 4.0 scan
    - To find what a handlebar button does: pick **Discover all IDs** on the Dash tab and let it run a minute. Then switch to **Cycle through every ID found**, take a snapshot, press the button, and tick **Show only messages that differ**. Changed bytes get a red outline.
 5. **Log tab:** every line from the scanner with a timestamp. **Save log** shares it as a text file. Use **Add marker** before you press a button so you can find the moment later.
 
+If the Bluetooth link drops or the scanner stops answering, the page reconnects to the same scanner by itself and carries on watching. The log gets a **LINK LOST** line when it drops and a **LINK BACK** line when it returns, so you can see exactly which stretch of the ride is missing. If your browser only allows reconnecting after a tap, the Connect button turns into **Reconnect**. In demo mode, **More** has two buttons that pretend the link drops, so you can watch this happen.
+
 The scanner can't pass on the whole bus at once (it fills up and stops), so the page watches a few IDs at a time and switches between them. Fast changes can be missed between switches.
 
 ## Message IDs
