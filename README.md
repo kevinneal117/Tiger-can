@@ -32,6 +32,16 @@ If the Bluetooth link drops or the scanner stops answering, the page reconnects 
 
 The scanner can't pass on the whole bus at once (it fills up and stops), so the page watches a few IDs at a time and switches between them. Fast changes can be missed between switches.
 
+## Guided test
+
+The **Guided test** card on the Dash tab finds out which messages a switch or lever changes. The page speaks each step through your phone's audio (so your helmet headset), counts down "3, 2, 1, now", and writes a STEP START line in the log at that moment and a STEP END line when you let go. The step is also shown in large text, in case a call or another app silences the page's voice.
+
+- **Start riding steps:** tap it before you set off. After 15 quiet seconds it asks for the left indicator, right indicator, main beam and a few headlight flashes, twice through, with quiet gaps between them. Only do a step when it's safe; skipping one is fine.
+- **Start stopped steps:** only with the bike stopped, on its stand, ignition on. It covers the horn, hazards, clutch, both brakes, the menu joystick, home button, riding mode, cruise control button, heated grips, auxiliary lights and screen. It stops by itself if message 518 shows the bike moving.
+- **Stop the guided test** ends it at any point. Then save the log as usual.
+
+While a guided test runs, the page watches the ID ranges it has already seen (2xx and 5xx on your bike) and checks one other range each round, so run **Discover all IDs** for a minute first. If the link drops mid-step, the page says so, waits for the scanner, and repeats that step.
+
 ## Message IDs
 
 These were worked out by Tiger 800 and 900 owners. They are likely on the 1200 but **not confirmed**, so check them against your own dash.

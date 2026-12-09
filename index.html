@@ -68,6 +68,13 @@ label.chk input{width:24px;min-height:24px;height:24px;flex:none;margin-top:2px}
 .modal .card{max-width:440px;width:100%}
 .obd{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .obd div{background:var(--bg);border-radius:10px;padding:8px 10px}.obd b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.obd span{font-size:12px;color:var(--mute)}
+button.big{min-height:64px;font-size:18px;width:100%}
+.guide{position:fixed;inset:0;z-index:30;background:var(--bg);display:none;flex-direction:column;align-items:stretch;justify-content:center;padding:calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px);text-align:center}
+.guide.show{display:flex}
+.gmeta{font-size:16px;color:var(--mute)}
+.gstep{font-size:clamp(34px,10vw,56px);font-weight:800;line-height:1.1;margin:18px 0}
+.gcount{font-size:clamp(90px,30vw,170px);font-weight:800;line-height:1;color:var(--acc);font-variant-numeric:tabular-nums;min-height:1em}
+.gnote{font-size:16px;color:var(--mute);margin:16px 0 28px;min-height:2.9em}
 @media(max-width:420px){.dash{grid-template-columns:1fr}td.num.rate{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -99,6 +106,14 @@ label.chk input{width:24px;min-height:24px;height:24px;flex:none;margin-top:2px}
       <span class="lamp" id="l-engine">Engine</span>
     </div>
     <p class="note">Gear, RPM and speed come from messages 518 and 540, decoded the way Tiger 800 and 900 owners found them. Check them against your own dash before you trust them on the Tiger 1200.</p>
+  </div>
+  <div class="card">
+    <h2>Guided test</h2>
+    <p class="note" style="margin:0 0 10px">The page tells you through your headset what to press, counts down, and stamps that moment in the log, so the log shows which messages change right after. The step is also shown large on screen.</p>
+    <button class="pri big" id="gRide" disabled>Start riding steps</button>
+    <p class="note">Indicators, main beam and headlight flash, twice through, about 4 minutes. Tap it before you set off. Only do a step when it's safe; skipping one is fine.</p>
+    <button class="big" id="gPark" disabled style="margin-top:12px">Start stopped steps</button>
+    <p class="note">Horn, hazards, levers, the menu joystick and other buttons, about 7 minutes. Only with the bike stopped, on its stand, ignition on. It stops by itself if the bike starts moving.</p>
   </div>
   <div class="card">
     <h2>What to watch</h2>
@@ -181,6 +196,7 @@ label.chk input{width:24px;min-height:24px;height:24px;flex:none;margin-top:2px}
         <button id="dropGatt">Pretend the link drops</button>
       </div>
       <p class="note">Demo only: cuts the pretend link for 8 seconds so you can watch the page recover.</p>
+      <label class="chk"><input type="checkbox" id="demoParked"> <span>Pretend the bike is parked (demo only, for trying the stopped steps)</span></label>
     </div>
   </div>
   <div class="card">
@@ -212,6 +228,14 @@ label.chk input{width:24px;min-height:24px;height:24px;flex:none;margin-top:2px}
   <button data-tab="log">Log</button>
   <button data-tab="more">More</button>
 </nav>
+
+<div class="guide" id="guide" role="dialog" aria-live="assertive">
+  <div class="gmeta" id="gMeta"></div>
+  <div class="gstep" id="gStep"></div>
+  <div class="gcount" id="gCount"></div>
+  <div class="gnote" id="gNote"></div>
+  <button class="big" id="gEnd">Stop the guided test</button>
+</div>
 
 <div class="modal" id="sendModal">
   <div class="card">
@@ -443,7 +467,7 @@ class DemoTransport {
   }
   out(s) { setTimeout(() => { if (this.link === 'up') this.onData(s); }, 15); }
   bike() {
-    const t = (Date.now() - this.t0) / 1000, gear = 1 + Math.floor(t / 6) % 6, rpm = 1300 + 4200 * ((t % 6) / 6), kmh = gear * 18 + (rpm / 5500) * 18;
+    const t = (Date.now() - this.t0) / 1000, gear = this.parked ? 0 : 1 + Math.floor(t / 6) % 6, rpm = this.parked ? 1250 : 1300 + 4200 * ((t % 6) / 6), kmh = this.parked ? 0 : gear * 18 + (rpm / 5500) * 18;
     if (Math.random() < 0.02) this.btn = this.btn ? 0 : 0x10;
     const r = Math.round(rpm * 4), k = Math.round(kmh * 10), cnt = Math.floor(t * 20) & 0xff;
     return [
@@ -562,7 +586,7 @@ function onFrame(f) {
   if (!e) { e = {id: f.id, data: f.data, count: 0, first: now, changed: f.data.map(() => 0)}; S.ids.set(f.id, e); }
   f.data.forEach((b, i) => { if (e.data[i] !== b) e.changed[i] = now; });
   e.data = f.data; e.count++; e.last = now;
-  if (f.id === 0x518 || f.id === 0x540) { const v = KNOWN[f.id].decode(f.data); if (v) Object.assign(S.last, v); }
+  if (f.id === 0x518 || f.id === 0x540) { const v = KNOWN[f.id].decode(f.data); if (v) { Object.assign(S.last, v); if (f.id === 0x518) S.last.kmhAt = Date.now(); } }
   dirty = true;
 }
 
@@ -594,7 +618,7 @@ function render() {
 setInterval(render, 250);
 
 function enable(on) {
-  for (const id of ['startBtn', 'obdBtn', 'baseBtn', 'markBtn']) $(id).disabled = !on;
+  for (const id of ['startBtn', 'obdBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark']) $(id).disabled = !on;
   $('sendBtn').disabled = !on;
   $('connectBtn').textContent = S.tr ? 'Disconnect' : 'Connect';
 }
@@ -678,20 +702,22 @@ function recover(reason) {
 }
 
 // Watch loop: switch between filters, dwell on each
-async function watch() {
+async function watch(forced) {
   const elm = S.elm; if (!elm || S.recovering) return;
   await stopAll(); const run = ++S.run;
   $('startBtn').disabled = true; $('stopBtn').disabled = false;
-  const mode = $('mode').value;
+  const mode = forced || $('mode').value;
+  S.watchMode = mode;
   let plan;
-  if (mode === 'dash') plan = () => DASH_IDS.map(id => ({f: {id}, ms: id === 0x208 ? 300 : 450}));
+  if (mode === 'guided') plan = guidedPlan;
+  else if (mode === 'dash') plan = () => DASH_IDS.map(id => ({f: {id}, ms: id === 0x208 ? 300 : 450}));
   else if (mode === 'one') {
     const id = parseInt($('oneId').value, 16);
     if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }
     plan = () => [{f: {id}, ms: 3000}];
   } else if (mode === 'discover') plan = () => [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500}));
   else plan = () => { const ids = [...S.ids.keys()].sort((a, b) => a - b); return ids.length ? ids.map(id => ({f: {id}, ms: 400})) : [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500})); };
-  setState('Watching', 'on'); logLine('# watching: ' + $('mode').selectedOptions[0].text);
+  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : $('mode').selectedOptions[0].text));
   let lastV = performance.now();
   const live = () => run === S.run && S.elm === elm;
   while (live()) {
@@ -715,7 +741,149 @@ async function watch() {
     }
     if (performance.now() - lastV > 15000 && live() && !S.recovering) { lastV = performance.now(); const v = await elm.voltage(); if (v) $('volt').textContent = v; }
   }
+  if (run === S.run) S.watchMode = null;
   if (S.elm && !S.recovering) setState('Connected', 'on');
+}
+
+// While a guided test runs: dwell on the ID ranges seen so far (2xx and 5xx on the Tiger), and look at one other
+// range each round so a message that only appears when a button is pressed still gets caught.
+let gRot = 0;
+function guidedPlan() {
+  const all = [0, 1, 2, 3, 4, 5, 6, 7];
+  const seen = [...new Set([...S.ids.keys()].filter(id => id <= 0x7FF).map(id => id >> 8))].sort((a, b) => a - b);
+  if (!seen.length) return all.map(block => ({f: {block}, ms: 1500}));
+  const others = all.filter(b => !seen.includes(b));
+  const plan = seen.map(block => ({f: {block}, ms: 1500}));
+  if (others.length) plan.push({f: {block: others[gRot++ % others.length]}, ms: 1000});
+  return plan;
+}
+
+// ---------- Guided test: speak a step, count down, stamp the moment in the log ----------
+const GQ = /[?&]quicktest\b/.test(location.search) ? 0.08 : 1; // only for automated tests
+const RIDING_STEPS = [
+  {name: 'Left indicator', kind: 'toggle', go: 'Left indicator on', end: 'Left indicator off'},
+  {name: 'Right indicator', kind: 'toggle', go: 'Right indicator on', end: 'Right indicator off'},
+  {name: 'Main beam', kind: 'toggle', go: 'Main beam on, if it is safe', end: 'Main beam off'},
+  {name: 'Headlight flash', kind: 'press', go: 'Flash your headlight a few times', end: 'Stop flashing'},
+];
+const STOPPED_STEPS = [
+  {name: 'Horn', kind: 'press', go: 'Press the horn a few times', end: 'Stop'},
+  {name: 'Hazard lights', kind: 'toggle', go: 'Hazard lights on', end: 'Hazard lights off'},
+  {name: 'Clutch lever', kind: 'hold', go: 'Pull in the clutch and hold it', end: 'Let the clutch out'},
+  {name: 'Front brake', kind: 'hold', go: 'Squeeze the front brake and hold it', end: 'Let go of the front brake'},
+  {name: 'Rear brake', kind: 'hold', go: 'Press the rear brake pedal and hold it', end: 'Let go of the rear brake'},
+  {name: 'Joystick up', kind: 'press', go: 'Push the menu joystick up a few times', end: 'Stop'},
+  {name: 'Joystick down', kind: 'press', go: 'Push the menu joystick down a few times', end: 'Stop'},
+  {name: 'Joystick left', kind: 'press', go: 'Push the menu joystick left a few times', end: 'Stop'},
+  {name: 'Joystick right', kind: 'press', go: 'Push the menu joystick right a few times', end: 'Stop'},
+  {name: 'Joystick press', kind: 'press', go: 'Press the menu joystick in a few times', end: 'Stop'},
+  {name: 'Home button', kind: 'press', go: 'Press the home button a few times', end: 'Stop'},
+  {name: 'Riding mode', kind: 'toggle', go: 'Change riding mode with the mode button', end: 'Change back to your usual mode'},
+  {name: 'Cruise control button', kind: 'toggle', go: 'Turn cruise control on, without setting a speed', end: 'Turn cruise control off'},
+  {name: 'Heated grips', kind: 'toggle', go: 'Heated grips on, or skip this if you do not have them', end: 'Heated grips off'},
+  {name: 'Auxiliary lights', kind: 'toggle', go: 'Fog or auxiliary lights on, if fitted', end: 'Those lights off'},
+  {name: 'Screen', kind: 'toggle', go: 'Move the screen up, if it is electric', end: 'Move the screen back down'},
+];
+const G = {on: false, token: 0, audio: null, wake: null, voice: false};
+const LINK = {link: true}, ENDED = {ended: true};
+
+function movingNow() { const v = S.last; return v.kmh != null && Date.now() - (v.kmhAt || 0) < 20000 && v.kmh > 5; } // speed from 518 in the last 20 s
+function unlockAudio() { // must run inside the tap: iPhone browsers only allow sound after one
+  try { const C = window.AudioContext || window.webkitAudioContext; if (C) { G.audio = G.audio || new C(); G.audio.resume && G.audio.resume(); } } catch (e) { G.audio = null; }
+  G.voice = !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  if (G.voice) { try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('Guided test')); } catch (e) { G.voice = false; } }
+}
+function beep(hz = 880, ms = 140) {
+  const a = G.audio; if (!a) return;
+  try { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = hz; g.gain.value = 0.25; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + ms / 1000); } catch (e) {}
+}
+// speak and resolve when done; iPhone browsers don't always report the end, so there's a time limit too
+function say(text) {
+  if (!G.voice) return sleep(Math.min(2500, 300 + text.length * 55) * GQ);
+  return new Promise(res => {
+    let done = false; const fin = () => { if (!done) { done = true; res(); } };
+    try {
+      const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.onend = fin; u.onerror = fin;
+      speechSynthesis.speak(u);
+    } catch (e) { fin(); }
+    setTimeout(fin, Math.min(6000, 700 + text.length * 90) * (GQ < 1 ? GQ : 1));
+  });
+}
+function gShow(meta, step, count, note) {
+  if (meta != null) $('gMeta').textContent = meta;
+  if (step != null) $('gStep').textContent = step;
+  if (count != null) $('gCount').textContent = count;
+  if (note != null) $('gNote').textContent = note;
+}
+function gCheck(tok, stopped) {
+  if (!G.on || tok !== G.token) throw ENDED;
+  if (S.recovering || !S.elm) throw LINK;
+  if (stopped && movingNow()) { G.moving = true; throw ENDED; }
+}
+async function gWait(tok, ms, stopped) {
+  const end = Date.now() + ms * GQ;
+  for (;;) { gCheck(tok, stopped); const left = end - Date.now(); if (left <= 0) return; await sleep(Math.min(200, left)); }
+}
+async function gStep(tok, set, i, n, st, stopped) {
+  const holdMs = st.kind === 'toggle' ? 10000 : 8000, quietMs = st.kind === 'toggle' ? 10000 : 8000;
+  const meta = `${set} · step ${i} of ${n}`;
+  gShow(meta, st.go, '', 'Get ready.');
+  await say(st.go); gCheck(tok, stopped);
+  for (const c of ['3', '2', '1']) { gShow(null, null, c, null); say(c); await gWait(tok, 1000, stopped); }
+  gShow(null, null, 'NOW', st.kind === 'press' ? 'Keep doing it until told to stop.' : st.kind === 'hold' ? 'Keep holding.' : 'Leave it on.');
+  beep(); say('now'); logLine(`# STEP ${i}/${n} START: ${st.name}. ${st.go}`);
+  await gWait(tok, holdMs, stopped);
+  gShow(null, st.end, '', '');
+  await say(st.end); gCheck(tok, stopped);
+  gShow(null, null, 'NOW', ''); beep(660); say('now'); logLine(`# STEP ${i}/${n} END: ${st.name}. ${st.end}`);
+  await gWait(tok, 1500, stopped);
+  gShow(null, 'Quiet', '', stopped ? 'Touch nothing until the next step.' : 'Ride normally until the next step.');
+  await gWait(tok, quietMs - 1500, stopped);
+}
+async function guided(set) {
+  if (!S.elm || G.on || S.recovering) return;
+  const stopped = set === 'stopped';
+  if (stopped && movingNow()) { alertBox(`The bike looks like it's moving (${Math.round(S.last.kmh)} km/h from message 518), so the stopped steps won't start.`); return; }
+  unlockAudio(); // first thing in the tap
+  const tok = ++G.token; G.on = true; G.moving = false;
+  const steps = stopped ? STOPPED_STEPS : [...RIDING_STEPS, ...RIDING_STEPS];
+  const label = stopped ? 'Stopped steps' : 'Riding steps';
+  $('guide').classList.add('show');
+  try { if (navigator.wakeLock) G.wake = await navigator.wakeLock.request('screen'); } catch (e) { G.wake = null; }
+  if (S.watchMode !== 'guided') watch('guided');
+  logLine(`# GUIDED START: ${label.toLowerCase()}, ${steps.length} steps. ${G.voice ? 'Speaking through the phone audio.' : 'No speech in this browser, so the steps are on screen only.'}`);
+  let i = 0, why = 'finished';
+  try {
+    gShow(label, 'Getting a quiet baseline', '', stopped ? 'Touch nothing for 15 seconds.' : 'Ride normally for 15 seconds.');
+    await say(stopped ? 'Stopped steps. Touch nothing for fifteen seconds.' : 'Riding steps. Only do a step when it is safe. Ride normally for fifteen seconds.');
+    logLine('# BASELINE START');
+    for (;;) { try { await gWait(tok, 15000, stopped); break; } catch (e) { if (e !== LINK) throw e; await gLink(tok); } }
+    logLine('# BASELINE END');
+    while (i < steps.length) {
+      try { await gStep(tok, label, i + 1, steps.length, steps[i], stopped); i++; }
+      catch (e) { if (e !== LINK) throw e; logLine(`# STEP ${i + 1}/${steps.length} interrupted: the link to the scanner dropped. It will be repeated.`); await gLink(tok); }
+    }
+    await say('Guided test finished. Thank you.');
+  } catch (e) {
+    if (e !== ENDED) { why = 'stopped by an error: ' + errText(e); }
+    else if (G.moving) { why = `stopped because the bike started moving (${Math.round(S.last.kmh)} km/h from message 518)`; say('Stopping. The bike seems to be moving.'); }
+    else why = 'stopped';
+  } finally {
+    if (tok === G.token) {
+      G.on = false; $('guide').classList.remove('show');
+      try { G.wake && G.wake.release(); } catch (e) {} G.wake = null;
+      logLine(`# GUIDED END: ${why} after ${i} of ${steps.length} steps.`);
+      alertBox(`Guided test ${why} after ${i} of ${steps.length} steps. The steps are marked in the log as STEP lines. Watching carries on until you tap Stop.`);
+    }
+  }
+}
+async function gLink(tok) {
+  gShow(null, 'Link to the scanner dropped', '', 'Waiting for it to come back. The step will be repeated.');
+  say('The link to the scanner dropped. Waiting.');
+  while (S.recovering) { if (!G.on || tok !== G.token) throw ENDED; await S.recovering; }
+  if (!S.elm || !G.on || tok !== G.token) throw ENDED;
+  if (S.watchMode !== 'guided') watch('guided');
+  await say('Back. Repeating that step.');
 }
 
 // ---------- Wiring ----------
@@ -724,10 +892,14 @@ $('connectBtn').onclick = () => {
   S.tr ? disconnect() : connect(new BleTransport(), false);
 };
 $('allDevBtn').onclick = () => { if (S.tr) disconnect(); $('demoDrop').style.display = 'none'; connect(new BleTransport(), true); };
-$('demoBtn').onclick = async () => { if (S.tr) disconnect(); await connect(new DemoTransport()); $('demoDrop').style.display = S.tr instanceof DemoTransport ? 'block' : 'none'; };
+$('demoBtn').onclick = async () => { if (S.tr) disconnect(); await connect(new DemoTransport()); $('demoDrop').style.display = S.tr instanceof DemoTransport ? 'block' : 'none'; if (S.tr instanceof DemoTransport) S.tr.parked = $('demoParked').checked; };
 $('dropStall').onclick = () => { if (S.tr instanceof DemoTransport) { logLine('# demo: link goes quiet for 8 s'); S.tr.dropout('stall', 8000); } };
+$('demoParked').onchange = () => { if (S.tr instanceof DemoTransport) S.tr.parked = $('demoParked').checked; };
 $('dropGatt').onclick = () => { if (S.tr instanceof DemoTransport) { logLine('# demo: link drops for 8 s'); S.tr.dropout('gatt', 8000); } };
 $('startBtn').onclick = () => watch();
+$('gRide').onclick = () => guided('riding');
+$('gPark').onclick = () => guided('stopped');
+$('gEnd').onclick = () => { if (!G.on) return; G.on = false; try { speechSynthesis.cancel(); } catch (e) {} };
 $('stopBtn').onclick = () => stopAll();
 $('mode').onchange = () => { $('oneRow').style.display = $('mode').value === 'one' ? 'flex' : 'none'; };
 $('obdBtn').onclick = async () => {
