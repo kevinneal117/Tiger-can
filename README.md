@@ -58,8 +58,8 @@ These were worked out by Tiger 800 and 900 owners. They are likely on the 1200 b
 | 591, 602, 603, 604 | Immobiliser and its diagnostic request and reply. Never sent | Known |
 | 600 | Tyre pressures, byte 0 says which tyre (00 front, 10 rear), as TigerTool reads it. Not seen on this bike's diagnostic plug yet | Unconfirmed |
 | 501 | Byte 1: 04 while the left turn lamp is lit, 08 for the right (it follows the flashing). Byte 3 dips when the high beam comes on, likely a voltage or load reading | Seen on this bike |
-| 555 | High beam: byte 0 goes 42 to 43 and byte 2 03 to 04 while it's on | Seen on this bike |
-| 567 | Handlebar switches: byte 2 goes 55 to 65 while the high beam flash is pressed. Byte 3 went 95 to 96 during the right turn signal (unconfirmed) | Seen on this bike |
+| 555 | High beam lamp: byte 0 goes 42 to 43 and byte 2 03 to 04 while it's lit | Seen on this bike |
+| 567 | Handlebar switches: byte 2 goes 55 to 65 while the high beam switch is held (it's the same switch for on and flash, so a quick press to turn it on can be missed). Byte 3 went 95 to 96 during the right turn signal (unconfirmed) | Seen on this bike |
 | Other switch cubes | Not known yet. Use the guided test or the snapshot method above | Unknown |
 
 Bus details: 500 kbit/s, 11-bit IDs, pins 6 (CAN high) and 14 (CAN low) of the diagnostic plug.

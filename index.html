@@ -291,8 +291,8 @@ const KNOWN = {
   0x208: {name: 'ABS wheel sensors', decode: d => d.length >= 5 ? {front: le16(d, 0), rear: le16(d, 2), absStatus: d[4]} : null},
   // found in Kevin's guided test of 9 Dec 2026, engine off; both rounds agree
   0x501: {name: 'Turn signal lamps', decode: d => d.length >= 2 ? {left: !!(d[1] & 4), right: !!(d[1] & 8)} : null},
-  0x555: {name: 'High beam', decode: d => d.length >= 1 ? {high: !!(d[0] & 1)} : null},
-  0x567: {name: 'Handlebar switches (high beam flash seen)', decode: d => d.length >= 3 ? {flash: ((d[2] >> 4) & 3) === 2} : null},
+  0x555: {name: 'High beam lamp', decode: d => d.length >= 1 ? {high: !!(d[0] & 1)} : null},
+  0x567: {name: 'Handlebar switches (high beam switch seen)', decode: d => d.length >= 3 ? {highSw: ((d[2] >> 4) & 3) === 2} : null},
   0x591: {name: 'Immobiliser (engine computer side)', decode: () => null},
   0x603: {name: 'Immobiliser (key reader side)', decode: () => null},
   0x602: {name: 'Immobiliser diagnostic reply', decode: () => null},
@@ -335,7 +335,7 @@ function describe(id, data) {
   if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
   if (id === 0x501) return v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off';
   if (id === 0x555) return v.high ? 'high beam on' : 'high beam off';
-  if (id === 0x567) return v.flash ? 'high beam flash pressed' : k.name;
+  if (id === 0x567) return v.highSw ? 'high beam switch held' : k.name;
   return k.name;
 }
 
