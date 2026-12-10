@@ -293,13 +293,13 @@ const KNOWN = {
   0x540: {name: 'Gear and dash lamps', decode: d => d.length >= 1 ? {gear: d[0] >> 4, fuel: !!(d[0] & 1), neutral: !!(d[0] & 2), engine: !!(d[0] & 4), stand: !!(d[0] & 8)} : null},
   0x208: {name: 'ABS wheel sensors', decode: d => d.length >= 5 ? {front: le16(d, 0), rear: le16(d, 2), absStatus: d[4]} : null},
   // found in Kevin's guided test of 9 Dec 2026, engine off; both rounds agree
-  // byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 10 mode); byte 1: lamps (04 left, 08 right, 0C hazards); byte 4 top bits: heated grips
+  // byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 08 home, 10 mode); byte 1: lamps (04 left, 08 right, 0C hazards); byte 4 top bits: heated grips
   0x501: {name: 'Buttons, turn signal lamps, heated grips', decode: d => d.length >= 5 ? {btn: d[0], left: !!(d[1] & 4), right: !!(d[1] & 8), grips: d[4] >> 5} : null},
   0x500: {name: 'Brake lights (byte 7)', decode: d => d.length >= 8 ? {brake: !!(d[7] & 4)} : null},
   0x570: {name: 'Clutch and brake switches (byte 1)', decode: d => d.length >= 2 ? {clutch: !!(d[1] & 8), brake: !!(d[1] & 0x40)} : null},
   0x555: {name: 'High beam lamp', decode: d => d.length >= 1 ? {high: !!(d[0] & 1)} : null},
   // left switch cube: two bits per control, 01 = let go, 10 = pressed
-  0x567: {name: 'Left switch cube', decode: d => d.length >= 4 ? {press: ((d[0] >> 2) & 3) === 2, left: (d[1] & 3) === 2, right: ((d[1] >> 2) & 3) === 2, up: (d[2] & 3) === 2, highSw: ((d[2] >> 4) & 3) === 2, down: ((d[2] >> 6) & 3) === 2, mode: ((d[3] >> 4) & 3) === 2} : null},
+  0x567: {name: 'Left switch cube', decode: d => d.length >= 4 ? {press: ((d[0] >> 2) & 3) === 2, left: (d[1] & 3) === 2, right: ((d[1] >> 2) & 3) === 2, home: ((d[1] >> 6) & 3) === 2, up: (d[2] & 3) === 2, highSw: ((d[2] >> 4) & 3) === 2, down: ((d[2] >> 6) & 3) === 2, mode: ((d[3] >> 4) & 3) === 2} : null},
   0x591: {name: 'Immobiliser (engine computer side)', decode: () => null},
   0x603: {name: 'Immobiliser (key reader side)', decode: () => null},
   0x602: {name: 'Immobiliser diagnostic reply', decode: () => null},
@@ -340,11 +340,11 @@ function describe(id, data) {
   if (id === 0x518) return `${Math.round(v.rpm)} rpm, ${uSpeed(v.kmh).toFixed(1)} ${uSpeedName()}`;
   if (id === 0x540) return `gear ${v.gear === 0 ? 'N' : v.gear}${v.neutral ? ', neutral' : ''}${v.stand ? ', stand down' : ''}${v.fuel ? ', fuel' : ''}${v.engine ? ', engine' : ''}`;
   if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
-  if (id === 0x501) { const b = {1: 'joystick up', 2: 'joystick down', 4: 'joystick pressed', 0x10: 'mode button'}[v.btn]; return [v.left && v.right ? 'hazards on' : v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off', b, v.grips ? 'heated grips ' + v.grips : ''].filter(Boolean).join(', '); }
+  if (id === 0x501) { const b = {1: 'joystick up', 2: 'joystick down', 4: 'joystick pressed', 8: 'home button', 0x10: 'mode button'}[v.btn]; return [v.left && v.right ? 'hazards on' : v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off', b, v.grips ? 'heated grips ' + v.grips : ''].filter(Boolean).join(', '); }
   if (id === 0x500) return v.brake ? 'brake lights on' : 'brake lights off';
   if (id === 0x570) return [v.clutch ? 'clutch pulled in' : '', v.brake ? 'brake on' : ''].filter(Boolean).join(', ') || 'clutch out, brakes off';
   if (id === 0x555) return v.high ? 'high beam on' : 'high beam off';
-  if (id === 0x567) return Object.entries({press: 'joystick pressed', left: 'joystick left', right: 'joystick right', up: 'joystick up', down: 'joystick down', highSw: 'high beam switch held', mode: 'mode button'}).filter(([k]) => v[k]).map(([, t]) => t).join(', ') || 'nothing pressed';
+  if (id === 0x567) return Object.entries({press: 'joystick pressed', left: 'joystick left', right: 'joystick right', home: 'home button', up: 'joystick up', down: 'joystick down', highSw: 'high beam switch held', mode: 'mode button'}).filter(([k]) => v[k]).map(([, t]) => t).join(', ') || 'nothing pressed';
   return k.name;
 }
 
@@ -523,6 +523,17 @@ class Elm {
     for (let n = 0; n < 3 && r && r.pending; n++) { await sleep(400); lines = await this.cmd(bytes.map(b => hex(b)).join(''), 6000); r = udsReply(lines, bytes[0]); }
     return r; // {data: [...]} after the positive-reply byte, {neg: code}, or null if nothing came back
   }
+  // Standard OBD read questions (the way Kevin's bike answers): warning lamp and code count (01 01), stored codes (03),
+  // pending codes (07), VIN (09 02), calibration ID (09 04), computer name (09 0A). Asked to everyone (18DB33F1).
+  async obdAsk(bytes) {
+    const k = bytes.map(b => hex(b)).join('');
+    if (!['0101', '03', '07', '0902', '0904', '090A'].includes(k) || !this.inDiag) throw new Error('Only read-only questions are allowed here');
+    await this.cmd('ATSHDB33F1');
+    try {
+      const lines = (await this.cmd(k, 6000)).filter(l => l.replace(/\s/g, '').toUpperCase().startsWith('18DAF1' + hex(this.ecu ?? 0xD6)));
+      return udsReply(lines, bytes[0]);
+    } finally { await this.cmd('ATSHDA' + hex(this.ecu ?? 0xD6) + 'F1'); }
+  }
   async send(id, data, count = 1, gap = 100) {
     if (PROTECTED.has(id)) throw new Error('That ID is blocked');
     if (!data.length || data.length > 8) throw new Error('Give 1 to 8 data bytes');
@@ -569,6 +580,9 @@ function udsReply(lines, sid) {
   return null;
 }
 // a 3-byte fault code -> "P0123-1C"
+// a 2-byte standard OBD fault code -> "P0123"
+const obdCode = (a, b) => 'PCBU'[a >> 6] + hex(((a & 0x3F) << 8) | b, 4);
+const ascii = d => d.filter(x => x >= 0x20 && x < 0x7F).map(x => String.fromCharCode(x)).join('').trim();
 function dtcText(a, b, c) {
   const n = (a << 8) | b;
   return 'PCBU'[n >> 14] + hex(n & 0x3FFF, 4) + '-' + hex(c);
@@ -635,8 +649,14 @@ class DemoTransport {
       const did = (q[1] << 8) | q[2];
       const v = {0xF190: a('SMTDEMO1234567890'), 0xF18C: a('DEMO0042'), 0xF199: [0x18, 0x03, 0x15], 0xF1A0: a('T1234'), 0xF1A7: [0x00, 0x03]}[did];
       msg = v ? [0x62, q[1], q[2], ...v] : [0x7F, 0x22, 0x31];
-    } else if (q[1] === 0x01) msg = [0x59, 0x01, 0xFF, 0x00, 0x00, 0x02];
-    else msg = [0x59, 0x02, 0xFF, 0x01, 0x23, 0x1C, 0x08, 0x05, 0x62, 0x00, 0x08];
+    } else if (q[0] === 0x19 && q[1] === 0x01) msg = [0x59, 0x01, 0xFF, 0x00, 0x00, 0x02];
+    else if (q[0] === 0x19) msg = [0x59, 0x02, 0xFF, 0x01, 0x23, 0x1C, 0x08, 0x05, 0x62, 0x00, 0x08];
+    else if (c === '0902') msg = [0x49, 0x02, 0x01, ...a('SMTDEMO1234567890')];
+    else if (c === '0904') msg = [0x49, 0x04, 0x01, ...a('T9999DEMO'), 0, 0, 0, 0, 0, 0, 0];
+    else if (c === '090A') msg = [0x49, 0x0A, 0x01, ...a('ECM-EngineControl'), 0, 0, 0];
+    else if (c === '0101') msg = [0x41, 0x01, 0x82, 0x07, 0x65, 0x00];
+    else if (c === '03') msg = [0x43, 0x02, 0x01, 0x23, 0x05, 0x62];
+    else if (c === '07') msg = [0x47, 0x00];
     const frames = [];
     if (msg.length <= 7) frames.push([msg.length, ...msg]);
     else {
@@ -661,7 +681,8 @@ class DemoTransport {
     if (c === 'ATR0' || c === 'ATR1') { this.r = c.endsWith('1'); return this.out('OK\r\r>'); }
     if (c.startsWith('ATSP')) { this.sp = c.slice(4); return this.out('OK\r\r>'); }
     if (c.startsWith('ATSH')) { this.sh = c.slice(4); return this.out('OK\r\r>'); }
-    if (this.sp === '7' && this.sh === 'DAD6F1' && /^(22|19)[0-9A-F]{4}$/.test(c)) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>'); // a watch filter hides the reply, as on the bike
+    if (this.sp === '7' && this.sh === 'DAD6F1' && /^(22|19)[0-9A-F]{4}$/.test(c)) return this.out(this.cra == null && !this.cm && this.udsOn ? this.uds(c) : 'NO DATA\r\r>'); // a watch filter hides the reply; Kevin's bike doesn't answer these at all (udsOn off)
+    if (this.sp === '7' && this.sh === 'DB33F1' && ['0902', '0904', '090A', '0101', '03', '07'].includes(c)) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>');
     if (c === 'ATMA') {
       let sent = 0; const unfiltered = this.cra == null && this.cm === 0;
       this.mon = setInterval(() => {
@@ -1119,14 +1140,30 @@ $('diagBtn').onclick = async () => {
   try {
     const found = await elm.diagOpen();
     logLine(found.length ? `# DIAG engine computers answering: ${found.map(a => hex(a)).join(', ')}; asking ${hex(elm.ecu)}` : `# DIAG nobody answered the roll call; asking ${hex(elm.ecu ?? 0xD6)} anyway`);
+    // standard OBD first: this is what the engine computer on Kevin's bike answers
+    const std = async (q, f) => { let r = null; try { r = await elm.obdAsk(q); } catch (e) {} logLine(`# DIAG ${q.map(x => hex(x)).join(' ')}: ${r && r.data ? r.data.map(x => hex(x)).join(' ') : r && r.neg != null ? 'refused (' + hex(r.neg) + ')' : 'no answer'}`); return r && r.data ? f(r.data) : null; };
+    const vin = await std([0x09, 0x02], d => ascii(d.slice(2)));
+    if (vin) add('VIN', vin);
+    const cal = await std([0x09, 0x04], d => ascii(d.slice(2)));
+    if (cal) add('Calibration (tune) ID', cal);
+    const nm = await std([0x09, 0x0A], d => ascii(d.slice(2)));
+    if (nm) add('Engine computer name', nm);
+    const mil = await std([0x01, 0x01], d => d.length >= 2 ? {on: !!(d[1] & 0x80), n: d[1] & 0x7F} : null);
+    if (mil) add('Engine warning lamp', `${mil.on ? 'On' : 'Off'}, ${mil.n} stored code${mil.n === 1 ? '' : 's'}`);
+    const list = d => { const out = []; for (let i = 1; i + 1 < d.length; i += 2) if (d[i] || d[i + 1]) out.push(obdCode(d[i], d[i + 1])); return out; };
+    const stored = await std([0x03], list), pending = await std([0x07], list);
+    if (stored) add('Stored fault codes', stored.length ? stored.join(', ') : 'None');
+    if (pending) add('Pending fault codes', pending.length ? pending.join(', ') : 'None');
+    logLine(`# DIAG standard: VIN ${vin || '?'}; calibration ${cal || '?'}; lamp ${mil ? (mil.on ? 'on' : 'off') + ', ' + mil.n : '?'}; stored ${stored ? stored.join(' ') || 'none' : '?'}; pending ${pending ? pending.join(' ') || 'none' : '?'}`);
+    // then the maker's own items (UDS 22 and 19), if this engine computer answers them
     let any = false;
     for (const [did, name, kind] of DIAG_IDS) {
       let r = null; try { r = await elm.diagAsk([0x22, did >> 8, did & 255]); } catch (e) { r = null; }
       if (r && r.data) { any = true; const v = diagValue(kind, r.data.slice(2)); add(name, v); logLine(`# DIAG ${hex(did, 4)} ${name}: ${v} [${r.data.slice(2).map(x => hex(x)).join(' ')}]`); }
       else if (r && r.neg != null) { any = true; logLine(`# DIAG ${hex(did, 4)} ${name}: refused (${hex(r.neg)} ${NRC[r.neg] || ''})`); }
-      else logLine(`# DIAG ${hex(did, 4)} ${name}: no answer`);
+      else { logLine(`# DIAG ${hex(did, 4)} ${name}: no answer`); if (!any) { logLine('# DIAG the maker\'s own items get no answer on this bike; skipping the rest'); break; } }
     }
-    if (!any) { add('Engine computer', 'No answer. Check the ignition is on and the kill switch is on RUN.'); return; }
+    if (!any) { if (!vin && !mil && !stored) add('Engine computer', 'No answer. Check the ignition is on and the kill switch is on RUN.'); return; }
     let count = null;
     try { const r = await elm.diagAsk([0x19, 0x01, 0x08]); if (r && r.data && r.data.length >= 5) count = (r.data[3] << 8) | r.data[4]; } catch (e) {}
     const codes = [];
@@ -1135,7 +1172,7 @@ $('diagBtn').onclick = async () => {
       if (r && r.data) for (let i = 2; i + 3 < r.data.length; i += 4) codes.push(dtcText(r.data[i], r.data[i + 1], r.data[i + 2]));
       else if (r && r.neg != null) logLine(`# DIAG fault codes: refused (${hex(r.neg)} ${NRC[r.neg] || ''})`);
     } catch (e) {}
-    add('Stored fault codes', codes.length ? codes.join(', ') : (count === 0 ? 'None' : count != null ? `${count} (the list didn't come back)` : 'No answer'));
+    add('Stored fault codes (maker\'s list)', codes.length ? codes.join(', ') : (count === 0 ? 'None' : count != null ? `${count} (the list didn't come back)` : 'No answer'));
     logLine(`# DIAG fault codes: count ${count ?? '?'}; ${codes.length ? codes.join(' ') : 'none listed'}`);
   } catch (e) { add('Problem', errText(e)); logLine('# DIAG problem: ' + errText(e)); }
   finally {

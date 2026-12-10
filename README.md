@@ -28,7 +28,7 @@ A one-page tool (`index.html`) that talks to a Vgate iCar Pro Bluetooth 4.0 scan
    - To find what a handlebar button does: pick **Discover all IDs** on the Dash tab and let it run a minute. Then switch to **Cycle through every ID found**, take a snapshot, press the button, and tick **Show only messages that differ**. Changed bytes get a red outline.
 5. **Log tab:** every line from the scanner with a timestamp. **Save log** shares it as a text file. Use **Add marker** before you press a button so you can find the moment later. The log keeps the whole ride; a three-hour ride is a few MB. If the phone pauses the page (screen off, another app, a call), the log gets a **PAUSED** line saying from when to when nothing could be logged.
 
-6. **Diag tab:** **Read details and fault codes** asks the engine computer for its VIN, serial number, programming date and tune details, and for any stored fault codes. It only asks read questions: it never clears codes, writes or unlocks anything, and the page refuses any other question. It stops watching while it asks, then puts the scanner back on the bike bus. Everything it reads goes in the log as **DIAG** lines.
+6. **Diag tab:** **Read details and fault codes** asks the engine computer for its VIN, calibration (tune) ID, warning lamp state and stored and pending fault codes, using the standard OBD questions your bike answers. It also tries the maker's own items (serial number, tune details), which your bike hasn't answered so far. It only asks read questions: it never clears codes, writes or unlocks anything, and the page refuses any other question. It stops watching while it asks, then puts the scanner back on the bike bus. Everything it reads goes in the log as **DIAG** lines.
    - **Listen for tyre pressures** watches messages 600 to 6FF and shows any tyre sensor bytes it hears, front and rear. It only listens. The sensors sleep after about 7 minutes parked and wake once the wheels turn, so try it while riding or just after. If nothing shows, the tyre sensors may reach the dash on wiring that the diagnostic plug doesn't see.
 7. **More > Units:** Imperial (mph, miles, °F, psi) or Metric (km/h, km, °C, bar). The phone remembers the choice. The log always keeps the bike's own numbers.
 
@@ -58,13 +58,13 @@ These were worked out by Tiger 800 and 900 owners. They are likely on the 1200 b
 | 208 | Front and rear wheel sensor counts, ABS and traction status, a counter | Likely |
 | 591, 602, 603, 604 | Immobiliser and its diagnostic request and reply. Never sent | Known |
 | 600 | Tyre pressures, byte 0 says which tyre (00 front, 10 rear), as TigerTool reads it. Not seen on this bike's diagnostic plug yet | Unconfirmed |
-| 501 | Byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 10 mode). Byte 1: 04 left turn lamp lit, 08 right, 0C hazards. Byte 3 dips when the high beam comes on (likely voltage). Byte 4 goes 09, 69, 49 with the heated grips | Seen on this bike |
+| 501 | Byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 08 home, 10 mode). Byte 1: 04 left turn lamp lit, 08 right, 0C hazards. Byte 3 dips when the high beam comes on (likely voltage). Byte 4 goes 09, 69, 49 with the heated grips | Seen on this bike |
 | 500 | Byte 7 goes 01 to 05 with either brake (brake lights) | Seen on this bike |
 | 570 | Byte 1: 08 added while the clutch is pulled in, 40 while either brake is on | Seen on this bike |
 | 209, 210 | Change with brake pressure: 209 bytes 3 and 5 and 210 bytes 0-1 with the front brake, 210 bytes 2-5 with the rear | Seen on this bike |
 | 555 | High beam lamp: byte 0 goes 42 to 43 and byte 2 03 to 04 while it's lit | Seen on this bike |
-| 567 | Left switch cube, two bits per control (01 let go, 10 pressed): byte 0 bits 2-3 joystick pressed in; byte 1 bits 0-1 left, bits 2-3 right; byte 2 bits 0-1 up, bits 4-5 high beam switch, bits 6-7 down; byte 3 bits 4-5 mode button | Seen on this bike |
-| Not seen yet | Horn, home button, cruise control and fog lights showed nothing on the plug's messages | Unknown |
+| 567 | Left switch cube, two bits per control (01 let go, 10 pressed): byte 0 bits 2-3 joystick pressed in; byte 1 bits 0-1 left, bits 2-3 right, bits 6-7 home button; byte 2 bits 0-1 up, bits 4-5 high beam switch, bits 6-7 down; byte 3 bits 4-5 mode button | Seen on this bike |
+| Not seen yet | Horn, cruise control and fog lights showed nothing on the plug's messages | Unknown |
 
 Bus details: 500 kbit/s, 11-bit IDs for the bike's own messages. The engine computer answers diagnostic questions on 29-bit IDs from address D6 (replies on 18DAF1D6), pins 6 (CAN high) and 14 (CAN low) of the diagnostic plug.
 
