@@ -40,8 +40,9 @@ The scanner can't pass on the whole bus at once (it fills up and stops), so the 
 
 The **Guided test** card on the Dash tab finds out which messages a switch or lever changes. The page speaks each step through your phone's audio (so your helmet headset), counts down "3, 2, 1, now", and writes a STEP START line in the log at that moment and a STEP END line when you let go. The step is also shown in large text, in case a call or another app silences the page's voice.
 
-- **Start riding steps:** tap it before you set off. After 15 quiet seconds it asks for the left turn signal, right turn signal, high beam and a few high beam flashes, twice through, with quiet gaps between them. Only do a step when it's safe; skipping one is fine.
-- **Start stopped steps:** only with the bike stopped, on its stand, ignition on. It covers the horn, hazards, clutch, both brakes (brake lights), the menu joystick, home button, riding mode, cruise control button, heated grips, fog lights and screen. It stops by itself if message 518 shows the bike moving.
+- **Start riding steps:** tap it before you set off. After 15 quiet seconds it asks for the left turn signal, right turn signal, high beam, a few high beam flashes and cruise control, twice through, with quiet gaps between them. Only do a step when it's safe; skipping one is fine.
+- **Start stopped steps:** only with the bike stopped, on its stand, ignition on. It covers the horn (skip it if it's late), hazards, clutch, both brakes (brake lights), the menu joystick, home button, mode button, heated grips, fog lights and screen. The mode step only needs the button pressed: the mode may not change on the home screen, and that's fine. It stops by itself if message 518 shows the bike moving.
+- **Test one thing:** pick one item from the list and tap **Test this one**. It's 10 quiet seconds, that one step, then a few quiet seconds, about half a minute. Everything except cruise control works on the stand; cruise control is marked riding only.
 - **Stop the guided test** ends it at any point. Then save the log as usual.
 
 While a guided test runs, the page watches the ID ranges it has already seen (2xx and 5xx on your bike) and checks one other range each round, so run **Discover all IDs** for a minute first. If the link drops mid-step, the page says so, waits for the scanner, and repeats that step.
@@ -57,12 +58,15 @@ These were worked out by Tiger 800 and 900 owners. They are likely on the 1200 b
 | 208 | Front and rear wheel sensor counts, ABS and traction status, a counter | Likely |
 | 591, 602, 603, 604 | Immobiliser and its diagnostic request and reply. Never sent | Known |
 | 600 | Tyre pressures, byte 0 says which tyre (00 front, 10 rear), as TigerTool reads it. Not seen on this bike's diagnostic plug yet | Unconfirmed |
-| 501 | Byte 1: 04 while the left turn lamp is lit, 08 for the right (it follows the flashing). Byte 3 dips when the high beam comes on, likely a voltage or load reading | Seen on this bike |
+| 501 | Byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 10 mode). Byte 1: 04 left turn lamp lit, 08 right, 0C hazards. Byte 3 dips when the high beam comes on (likely voltage). Byte 4 goes 09, 69, 49 with the heated grips | Seen on this bike |
+| 500 | Byte 7 goes 01 to 05 with either brake (brake lights) | Seen on this bike |
+| 570 | Byte 1: 08 added while the clutch is pulled in, 40 while either brake is on | Seen on this bike |
+| 209, 210 | Change with brake pressure: 209 bytes 3 and 5 and 210 bytes 0-1 with the front brake, 210 bytes 2-5 with the rear | Seen on this bike |
 | 555 | High beam lamp: byte 0 goes 42 to 43 and byte 2 03 to 04 while it's lit | Seen on this bike |
-| 567 | Handlebar switches: byte 2 goes 55 to 65 while the high beam switch is held (it's the same switch for on and flash, so a quick press to turn it on can be missed). Byte 3 went 95 to 96 during the right turn signal (unconfirmed) | Seen on this bike |
-| Other switch cubes | Not known yet. Use the guided test or the snapshot method above | Unknown |
+| 567 | Left switch cube, two bits per control (01 let go, 10 pressed): byte 0 bits 2-3 joystick pressed in; byte 1 bits 0-1 left, bits 2-3 right; byte 2 bits 0-1 up, bits 4-5 high beam switch, bits 6-7 down; byte 3 bits 4-5 mode button | Seen on this bike |
+| Not seen yet | Horn, home button, cruise control and fog lights showed nothing on the plug's messages | Unknown |
 
-Bus details: 500 kbit/s, 11-bit IDs, pins 6 (CAN high) and 14 (CAN low) of the diagnostic plug.
+Bus details: 500 kbit/s, 11-bit IDs for the bike's own messages. The engine computer answers diagnostic questions on 29-bit IDs from address D6 (replies on 18DAF1D6), pins 6 (CAN high) and 14 (CAN low) of the diagnostic plug.
 
 ## Try something today with Car Scanner
 
