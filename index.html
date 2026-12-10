@@ -525,6 +525,7 @@ class Elm {
     else {
       await this.cmd('ATCRA'); // clear the single-ID filter
       if (filter.block != null) { await this.cmd('ATCF' + hex(filter.block << 8, 3)); await this.cmd('ATCM700'); }
+      else if (filter.cf != null) { await this.cmd('ATCF' + hex(filter.cf, 3)); await this.cmd('ATCM' + hex(filter.cm, 3)); }
       else { await this.cmd('ATCF000'); await this.cmd('ATCM000'); }
     }
     this.lines = []; this.monitoring = true;
@@ -1049,10 +1050,11 @@ async function watch(forced) {
     const id = parseInt($('oneId').value, 16);
     if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }
     plan = () => [{f: {id}, ms: 3000}];
-  } else if (mode === 'tpms') plan = () => [6, 0, 1, 2, 3, 4, 5, 7].map(block => ({f: {block}, ms: block === 6 ? 2500 : 1500})); // every range, 600-6FF (where TigerTool hears the tyre sensors) a little longer: on a keyless bike the pressures may be elsewhere
+  } else if (mode === 'fogcap') plan = () => [{f: {cf: 0x500, cm: 0x780}, ms: 20000}]; // 500-57F without a break (501, 555, 567, 570), so a short press isn't missed
+  else if (mode === 'tpms') plan = () => [6, 0, 1, 2, 3, 4, 5, 7].map(block => ({f: {block}, ms: block === 6 ? 2500 : 1500})); // every range, 600-6FF (where TigerTool hears the tyre sensors) a little longer: on a keyless bike the pressures may be elsewhere
   else if (mode === 'discover') plan = () => [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500}));
   else plan = () => { const ids = [...S.ids.keys()].sort((a, b) => a - b); return ids.length ? ids.map(id => ({f: {id}, ms: 400})) : [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500})); };
-  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : mode === 'tpms' ? 'every ID range in turn, looking for tyre pressures' : $('mode').selectedOptions[0].text));
+  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : mode === 'tpms' ? 'every ID range in turn, looking for tyre pressures' : mode === 'fogcap' ? 'IDs 500 to 57F without a break (switch cube and lights), for the fog button test' : $('mode').selectedOptions[0].text));
   let lastV = performance.now();
   const live = () => run === S.run && S.elm === elm;
   while (live()) {
@@ -1123,6 +1125,7 @@ const STOPPED_STEPS = [
 const ONE_ONLY_STEPS = [
   {name: 'Sidestand', kind: 'toggle', go: 'With the bike on its centre stand or held upright, fold the sidestand up', end: 'Put the sidestand back down'},
   {name: 'Kill switch', kind: 'toggle', go: 'With the engine off, move the kill switch to stop', end: 'Move the kill switch back to run'},
+  {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
   {name: 'Start button', kind: 'press', go: 'In neutral, press the start button and let the engine start', end: 'Let go of the start button. Leaving it idling or switching it off are both fine'},
 ];
 const G = {on: false, token: 0, audio: null, wake: null, voice: false};
@@ -1170,6 +1173,15 @@ async function gStep(tok, set, i, n, st, stopped) {
   const meta = `${set} · step ${i} of ${n}`;
   gShow(meta, st.go, '', 'Get ready.');
   await say(st.go); gCheck(tok, stopped);
+  if (st.kind === 'once') { // one short press, stamped at the moment of NOW, then a quiet gap so the press stands alone in the log
+    for (const c of ['3', '2', '1']) { gShow(null, null, c, null); say(c); await gWait(tok, 1000, stopped); }
+    gShow(null, null, 'NOW', 'Press it once.'); beep(); say('now'); logLine(`# STEP ${i}/${n} START: ${st.name}. ${st.go}`);
+    await gWait(tok, 4000, stopped);
+    logLine(`# STEP ${i}/${n} END: ${st.name}. ${st.end}`);
+    gShow(null, 'Quiet', '', 'Touch nothing until the next step.');
+    await gWait(tok, 6000, stopped);
+    return;
+  }
   for (const c of ['3', '2', '1']) { gShow(null, null, c, null); say(c); await gWait(tok, 1000, stopped); }
   gShow(null, null, 'NOW', st.kind === 'press' ? 'Keep doing it until told to stop.' : st.kind === 'hold' ? 'Keep holding.' : 'Leave it on.');
   beep(); say('now'); logLine(`# STEP ${i}/${n} START: ${st.name}. ${st.go}`);
@@ -1187,11 +1199,12 @@ async function guided(set, one) {
   if (stopped && movingNow()) { alertBox(`The bike looks like it's moving (${Math.round(uSpeed(S.last.kmh))} ${uSpeedName()} from message 518), so the stopped steps won't start.`); return; }
   unlockAudio(); // first thing in the tap
   const tok = ++G.token; G.on = true; G.moving = false;
-  const steps = one ? [one] : stopped ? STOPPED_STEPS : [...RIDING_STEPS, ...RIDING_STEPS];
+  const steps = one ? (one.steps || [one]) : stopped ? STOPPED_STEPS : [...RIDING_STEPS, ...RIDING_STEPS];
+  G.wmode = (one && one.watch) || 'guided';
   const label = one ? 'One test: ' + one.name : stopped ? 'Stopped steps' : 'Riding steps';
   $('guide').classList.add('show');
   try { if (navigator.wakeLock) G.wake = await navigator.wakeLock.request('screen'); } catch (e) { G.wake = null; }
-  if (S.watchMode !== 'guided') watch('guided');
+  if (S.watchMode !== G.wmode) watch(G.wmode);
   logLine(`# GUIDED START: ${label.toLowerCase()}, ${steps.length} steps. ${G.voice ? 'Speaking through the phone audio.' : 'No speech in this browser, so the steps are on screen only.'}`);
   let i = 0, why = 'finished';
   try {
@@ -1224,7 +1237,7 @@ async function gLink(tok) {
   say('The link to the scanner dropped. Waiting.');
   while (S.recovering) { if (!G.on || tok !== G.token) throw ENDED; await S.recovering; }
   if (!S.elm || !G.on || tok !== G.token) throw ENDED;
-  if (S.watchMode !== 'guided') watch('guided');
+  if (S.watchMode !== G.wmode) watch(G.wmode);
   await say('Back. Repeating that step.');
 }
 
