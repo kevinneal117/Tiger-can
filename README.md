@@ -58,13 +58,13 @@ These were worked out by Tiger 800 and 900 owners. They are likely on the 1200 b
 | 208 | Front and rear wheel sensor counts, ABS and traction status, a counter | Likely |
 | 591, 602, 603, 604 | Immobiliser and its diagnostic request and reply. Never sent | Known |
 | 600 | Tyre pressures, byte 0 says which tyre (00 front, 10 rear), as TigerTool reads it. Not seen on this bike's diagnostic plug yet | Unconfirmed |
-| 501 | Byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 08 home, 10 mode). Byte 1: 04 left turn lamp lit, 08 right, 0C hazards. Byte 3 dips when the high beam comes on (likely voltage). Byte 4 goes 09, 69, 49 with the heated grips | Seen on this bike |
+| 501 | Byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 08 home, 10 mode). Byte 1: 04 left turn lamp lit, 08 right, 0C hazards, 10 fog lights on (stays set while they're on). Byte 3 dips when the high beam comes on (likely voltage). Byte 4 goes 09, 69, 49 with the heated grips | Seen on this bike |
 | 500 | Byte 7 goes 01 to 05 with either brake (brake lights) | Seen on this bike |
 | 570 | Byte 1: 08 added while the clutch is pulled in, 40 while either brake is on | Seen on this bike |
 | 209, 210 | Change with brake pressure: 209 bytes 3 and 5 and 210 bytes 0-1 with the front brake, 210 bytes 2-5 with the rear | Seen on this bike |
 | 555 | High beam lamp: byte 0 goes 42 to 43 and byte 2 03 to 04 while it's lit | Seen on this bike |
 | 567 | Left switch cube, two bits per control (01 let go, 10 pressed): byte 0 bits 2-3 joystick pressed in; byte 1 bits 0-1 left, bits 2-3 right, bits 6-7 home button; byte 2 bits 0-1 up, bits 4-5 high beam switch, bits 6-7 down; byte 3 bits 4-5 mode button | Seen on this bike |
-| Not seen yet | Horn, cruise control and fog lights showed nothing on the plug's messages | Unknown |
+| Not seen yet | Horn and cruise control showed nothing. The fog light button press itself wasn't caught, only the on state in 501 on the plug's messages | Unknown |
 
 Bus details: 500 kbit/s, 11-bit IDs for the bike's own messages. The engine computer answers diagnostic questions on 29-bit IDs from address D6 (replies on 18DAF1D6), pins 6 (CAN high) and 14 (CAN low) of the diagnostic plug.
 

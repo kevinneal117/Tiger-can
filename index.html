@@ -293,8 +293,8 @@ const KNOWN = {
   0x540: {name: 'Gear and dash lamps', decode: d => d.length >= 1 ? {gear: d[0] >> 4, fuel: !!(d[0] & 1), neutral: !!(d[0] & 2), engine: !!(d[0] & 4), stand: !!(d[0] & 8)} : null},
   0x208: {name: 'ABS wheel sensors', decode: d => d.length >= 5 ? {front: le16(d, 0), rear: le16(d, 2), absStatus: d[4]} : null},
   // found in Kevin's guided test of 9 Dec 2026, engine off; both rounds agree
-  // byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 08 home, 10 mode); byte 1: lamps (04 left, 08 right, 0C hazards); byte 4 top bits: heated grips
-  0x501: {name: 'Buttons, turn signal lamps, heated grips', decode: d => d.length >= 5 ? {btn: d[0], left: !!(d[1] & 4), right: !!(d[1] & 8), grips: d[4] >> 5} : null},
+  // byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 08 home, 10 mode); byte 1: lamps (04 left, 08 right, 0C hazards, 10 fog lights on); byte 4 top bits: heated grips
+  0x501: {name: 'Buttons, turn signals, fog lights, heated grips', decode: d => d.length >= 5 ? {btn: d[0], left: !!(d[1] & 4), right: !!(d[1] & 8), fog: !!(d[1] & 0x10), grips: d[4] >> 5} : null},
   0x500: {name: 'Brake lights (byte 7)', decode: d => d.length >= 8 ? {brake: !!(d[7] & 4)} : null},
   0x570: {name: 'Clutch and brake switches (byte 1)', decode: d => d.length >= 2 ? {clutch: !!(d[1] & 8), brake: !!(d[1] & 0x40)} : null},
   0x555: {name: 'High beam lamp', decode: d => d.length >= 1 ? {high: !!(d[0] & 1)} : null},
@@ -340,7 +340,7 @@ function describe(id, data) {
   if (id === 0x518) return `${Math.round(v.rpm)} rpm, ${uSpeed(v.kmh).toFixed(1)} ${uSpeedName()}`;
   if (id === 0x540) return `gear ${v.gear === 0 ? 'N' : v.gear}${v.neutral ? ', neutral' : ''}${v.stand ? ', stand down' : ''}${v.fuel ? ', fuel' : ''}${v.engine ? ', engine' : ''}`;
   if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
-  if (id === 0x501) { const b = {1: 'joystick up', 2: 'joystick down', 4: 'joystick pressed', 8: 'home button', 0x10: 'mode button'}[v.btn]; return [v.left && v.right ? 'hazards on' : v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off', b, v.grips ? 'heated grips ' + v.grips : ''].filter(Boolean).join(', '); }
+  if (id === 0x501) { const b = {1: 'joystick up', 2: 'joystick down', 4: 'joystick pressed', 8: 'home button', 0x10: 'mode button'}[v.btn]; return [v.left && v.right ? 'hazards on' : v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off', v.fog ? 'fog lights on' : '', b, v.grips ? 'heated grips ' + v.grips : ''].filter(Boolean).join(', '); }
   if (id === 0x500) return v.brake ? 'brake lights on' : 'brake lights off';
   if (id === 0x570) return [v.clutch ? 'clutch pulled in' : '', v.brake ? 'brake on' : ''].filter(Boolean).join(', ') || 'clutch out, brakes off';
   if (id === 0x555) return v.high ? 'high beam on' : 'high beam off';
