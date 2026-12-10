@@ -140,7 +140,9 @@ button.big{min-height:64px;font-size:18px;width:100%}
       <div><b id="o-rpm">–</b><span>RPM</span></div>
       <div><b id="o-spd">–</b><span>Speed <i class="uS">km/h</i></span></div>
       <div><b id="o-clt">–</b><span>Coolant <i class="uT">°C</i></span></div>
-      <div><b id="o-tps">–</b><span>Throttle %</span></div>
+      <div><b id="o-tps">–</b><span>Throttle valve %</span></div>
+      <div><b id="o-grip">–</b><span>Twist grip %</span></div>
+      <div><b id="o-tpsr">–</b><span>Valve, idle to full %</span></div>
       <div><b id="o-iat">–</b><span>Intake air <i class="uT">°C</i></span></div>
       <div><b id="o-ecuv">–</b><span>ECU volts</span></div>
     </div>
@@ -506,6 +508,8 @@ function decodeObd(o) {
   if (o[0x05]?.length >= 1) r.coolant = o[0x05][0] - 40;
   if (o[0x11]?.length >= 1) r.throttle = o[0x11][0] * 100 / 255;
   if (o[0x0F]?.length >= 1) r.intake = o[0x0F][0] - 40;
+  if (o[0x49]?.length >= 1) r.grip = o[0x49][0] * 100 / 255;   // accelerator (twist grip) position
+  if (o[0x45]?.length >= 1) r.throttleRel = o[0x45][0] * 100 / 255; // throttle valve, counted from its idle position
   if (o[0x42]?.length >= 2) r.ecuV = (o[0x42][0] * 256 + o[0x42][1]) / 1000;
   return r;
 }
@@ -639,7 +643,7 @@ class DemoTransport {
     if (c.startsWith('AT')) return this.out('OK\r\r>');
     if (/^01[0-9A-F]{2}$/.test(c)) { // like this bike: no answer on 11-bit, and a reply is hidden by any watch filter
       const pid = parseInt(c.slice(2), 16), b = this.bike(), r = b[0][1][0] | (b[0][1][1] << 8);
-      const ans = {0x0C: [r >> 8, r & 255], 0x0D: [Math.round((b[0][1][2] | (b[0][1][3] << 8)) / 10)], 0x05: [128], 0x11: [64], 0x0F: [62]}[pid];
+      const ans = {0x0C: [r >> 8, r & 255], 0x0D: [Math.round((b[0][1][2] | (b[0][1][3] << 8)) / 10)], 0x05: [128], 0x11: [34], 0x0F: [62], 0x49: [40], 0x45: [8]}[pid];
       const open = this.cra == null && !this.cm;
       return this.out(ans && open && this.sp === '7' ? `18 DA F1 D5 0${2 + ans.length} 41 ${hex(pid)} ${ans.map(x => hex(x)).join(' ')}\r\r>` : 'NO DATA\r\r>');
     }
@@ -1060,10 +1064,11 @@ $('mode').onchange = () => { $('oneRow').style.display = $('mode').value === 'on
 $('obdBtn').onclick = async () => {
   const run = S.run; await stopAll(); $('obdBtn').disabled = true;
   try {
-    const r = decodeObd(await S.elm.obd([0x0C, 0x0D, 0x05, 0x11, 0x0F, 0x42]));
+    const r = decodeObd(await S.elm.obd([0x0C, 0x0D, 0x05, 0x11, 0x0F, 0x42, 0x49, 0x45]));
     $('o-rpm').textContent = r.rpm != null ? Math.round(r.rpm) : '–'; $('o-spd').textContent = r.kmh != null ? Math.round(uSpeed(r.kmh)) : '–';
     $('o-clt').textContent = r.coolant != null ? Math.round(uTemp(r.coolant)) : '–'; $('o-tps').textContent = r.throttle != null ? r.throttle.toFixed(0) : '–';
     $('o-iat').textContent = r.intake != null ? Math.round(uTemp(r.intake)) : '–'; $('o-ecuv').textContent = r.ecuV != null ? r.ecuV.toFixed(1) : '–';
+    $('o-grip').textContent = r.grip != null ? r.grip.toFixed(0) : '–'; $('o-tpsr').textContent = r.throttleRel != null ? r.throttleRel.toFixed(0) : '–';
     for (const t of S.elm.obdTrace || []) logLine('# engine values ' + t);
     logLine('# engine values' + (S.elm.obdVia ? ' via ' + S.elm.obdVia : ': no answer on any of the four ways') + ': ' + JSON.stringify(r));
     $('obdNote').textContent = S.elm.obdVia ? `Answered by ${S.elm.obdVia}.` : 'The engine computer didn\'t answer any of the four ways of asking. Make sure the ignition is on, then save the log and send it to me: it shows every reply.';
