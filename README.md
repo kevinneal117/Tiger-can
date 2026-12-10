@@ -23,7 +23,7 @@ A one-page tool (`index.html`) that talks to a Vgate iCar Pro Bluetooth 4.0 scan
 
 1. Open the page in Bluefy and tap **Connect**. Pick **IOS-Vlink** from the list. If it isn't there, use **More > Show every Bluetooth device**.
 2. The page shows the scanner version and the battery voltage at the plug.
-3. **Dash tab:** tap **Start watching** to see gear, RPM, speed and the neutral, side stand, fuel and engine lamps. **Ask the engine computer** reads standard engine values (coolant, throttle and so on), the same way Car Scanner does.
+3. **Dash tab:** tap **Start watching** to see gear, RPM, speed and the neutral, side stand, fuel and engine lamps. **Ask the engine computer** reads standard engine values (coolant, throttle and so on). It tries the usual 11-bit OBD question first, then the 29-bit ways the Tiger's engine computer uses, and the note under the button says which one answered. Every reply goes in the log.
 4. **Messages tab:** every message ID seen, its bytes, and how often it arrives. Bytes flash amber when they change.
    - To find what a handlebar button does: pick **Discover all IDs** on the Dash tab and let it run a minute. Then switch to **Cycle through every ID found**, take a snapshot, press the button, and tick **Show only messages that differ**. Changed bytes get a red outline.
 5. **Log tab:** every line from the scanner with a timestamp. **Save log** shares it as a text file. Use **Add marker** before you press a button so you can find the moment later. The log keeps the whole ride; a three-hour ride is a few MB. If the phone pauses the page (screen off, another app, a call), the log gets a **PAUSED** line saying from when to when nothing could be logged.
