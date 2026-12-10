@@ -579,7 +579,26 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;',
 
 function setState(text, cls) { const p = $('state'); p.textContent = text; p.className = 'pill ' + (cls || ''); }
 function stamp() { const d = new Date(); return d.toTimeString().slice(0, 8) + '.' + String(d.getMilliseconds()).padStart(3, '0'); }
-function logLine(s) { S.log.push(stamp() + '  ' + s); if (S.log.length > 30000) S.log.splice(0, 5000); dirtyLog = true; }
+// The log keeps the whole ride. A 3-hour ride is about 200,000 lines, a few MB. Only past
+// LOG_MAX lines does it drop the oldest bus data, and it keeps every # line and says so.
+const LOG_MAX = 1500000;
+function logLine(s) {
+  S.log.push(stamp() + '  ' + s); dirtyLog = true;
+  if (S.log.length > LOG_MAX) {
+    let cut = 0; const keep = [];
+    for (const l of S.log) { if (cut < LOG_MAX / 10 && l.charAt(14) !== '#') cut++; else keep.push(l); }
+    S.log = keep; S.log.push(stamp() + `  # log full: dropped the oldest ${cut} lines of bus data; all # lines are kept.`);
+  }
+}
+
+// Mark any stretch where the phone paused the page (screen off, another app, a call). Timers
+// stop while paused, so a long gap between ticks means nothing could be logged in that time.
+let beatAt = Date.now();
+setInterval(() => {
+  const now = Date.now(), gap = now - beatAt; beatAt = now;
+  if (gap > 4000) logLine(`# PAUSED: the phone paused this page from ${clock(now - gap)} to ${clock(now)} (${span(gap)}). Nothing was logged in that time.`);
+}, 1000);
+document.addEventListener('visibilitychange', () => logLine(document.hidden ? '# page hidden (screen off or another app); the phone may pause it' : '# page visible again'));
 
 function onFrame(f) {
   const now = performance.now(); let e = S.ids.get(f.id);

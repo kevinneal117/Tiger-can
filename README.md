@@ -26,7 +26,7 @@ A one-page tool (`index.html`) that talks to a Vgate iCar Pro Bluetooth 4.0 scan
 3. **Dash tab:** tap **Start watching** to see gear, RPM, speed and the neutral, side stand, fuel and engine lamps. **Ask the engine computer** reads standard engine values (coolant, throttle and so on), the same way Car Scanner does.
 4. **Messages tab:** every message ID seen, its bytes, and how often it arrives. Bytes flash amber when they change.
    - To find what a handlebar button does: pick **Discover all IDs** on the Dash tab and let it run a minute. Then switch to **Cycle through every ID found**, take a snapshot, press the button, and tick **Show only messages that differ**. Changed bytes get a red outline.
-5. **Log tab:** every line from the scanner with a timestamp. **Save log** shares it as a text file. Use **Add marker** before you press a button so you can find the moment later.
+5. **Log tab:** every line from the scanner with a timestamp. **Save log** shares it as a text file. Use **Add marker** before you press a button so you can find the moment later. The log keeps the whole ride; a three-hour ride is a few MB. If the phone pauses the page (screen off, another app, a call), the log gets a **PAUSED** line saying from when to when nothing could be logged.
 
 If the Bluetooth link drops or the scanner stops answering, the page reconnects to the same scanner by itself and carries on watching. The log gets a **LINK LOST** line when it drops and a **LINK BACK** line when it returns, so you can see exactly which stretch of the ride is missing. If your browser only allows reconnecting after a tap, the Connect button turns into **Reconnect**. In demo mode, **More** has two buttons that pretend the link drops, so you can watch this happen.
 
