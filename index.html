@@ -66,6 +66,7 @@ label.chk input{width:24px;min-height:24px;height:24px;flex:none;margin-top:2px}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:20;padding:20px}
 .modal.show{display:flex}
 .modal .card{max-width:440px;width:100%}
+.addr details{border-top:1px solid var(--line);padding:8px 0}.addr summary{font-weight:600;cursor:pointer}.addr .ar{display:grid;grid-template-columns:3.6em 1fr;gap:2px 10px;padding:6px 0;font-size:14px}.addr .ar b{font-family:ui-monospace,Menlo,monospace}.addr .ar i{font-style:normal;color:var(--mute);font-size:12px;display:block}
 .obd{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .obd div{background:var(--bg);border-radius:10px;padding:8px 10px}.obd b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.obd span{font-size:12px;color:var(--mute)}
 button.big{min-height:64px;font-size:18px;width:100%}
@@ -220,6 +221,11 @@ button.big{min-height:64px;font-size:18px;width:100%}
       <label class="chk"><input type="checkbox" id="demoParked"> <span>Pretend the bike is parked (demo only, for trying the stopped steps)</span></label>
     </div>
   </div>
+  <div class="card addr">
+    <h2>Known and suspected addresses</h2>
+    <p class="note">What each message ID on your bike means so far, from your test logs. Byte numbers count from 0. Values are in hex.</p>
+    <div id="addrList"></div>
+  </div>
   <div class="card">
     <h2>Units</h2>
     <div class="row"><select id="units" aria-label="Units"><option value="imperial">Imperial: mph, miles, °F, psi</option><option value="metric">Metric: km/h, km, °C, bar</option></select></div>
@@ -305,6 +311,62 @@ const KNOWN = {
   0x602: {name: 'Immobiliser diagnostic reply', decode: () => null},
   0x604: {name: 'Immobiliser diagnostic request', decode: () => null},
 };
+// The address list on the More tab: [ID, where in the message, what it means]
+const ADDR_LIST = [
+  ['Known: switches and controls', [
+    ['567', 'byte 0, bits 2-3', 'Joystick pressed in (10 pressed, 01 let go, same for every 567 field)'],
+    ['567', 'byte 1, bits 0-1 / 2-3 / 6-7', 'Joystick left / joystick right / home button'],
+    ['567', 'byte 2, bits 0-1 / 6-7', 'Joystick up / joystick down'],
+    ['567', 'byte 2, bits 4-5', 'High beam switch held'],
+    ['567', 'byte 3, bits 4-5', 'Mode button'],
+    ['501', 'byte 0', 'Button being pressed: 01 up, 02 down, 04 joystick in, 08 home, 10 mode'],
+    ['570', 'byte 1', '08 clutch pulled in, 40 either brake on'],
+    ['209', 'bytes 3 and 5', 'Front brake pressure'],
+    ['210', 'bytes 0-1 / 2-5', 'Front / rear brake pressure'],
+  ]],
+  ['Known: lights and readings', [
+    ['501', 'byte 1', 'Lights on: 04 left turn, 08 right turn, 0C hazards, 10 fog lights'],
+    ['501', 'byte 4', 'Heated grips: 09 off, 69 and 49 for the two levels'],
+    ['555', 'byte 0 bit 0, byte 2', 'High beam lamp on (42 to 43, and 03 to 04)'],
+    ['500', 'byte 7', 'Brake lights: 01 off, 05 on'],
+    ['518', 'bytes 0-1 / 2-3', 'Engine rpm (÷4) / speed shown on the dash (÷10, km/h)'],
+    ['530', 'bytes 2-3', 'Road speed (÷10, km/h), about 5% under the dash'],
+    ['209', 'bytes 0-1', 'Road speed (÷100, km/h)'],
+    ['208', 'bytes 0-1 / 2-3', 'Front / rear wheel sensor counts'],
+    ['540', 'byte 0, top 4 bits', 'Gear 1 to 6; 02 means neutral'],
+    ['540', 'byte 3', 'Distance counter, one count about every 50 m'],
+    ['550', 'bytes 1-2', 'Range to empty, km'],
+    ['D6', '29-bit, 18DAF1D6', 'Engine computer: answers the Diag tab and the engine values (coolant, intake air, throttle, volts)'],
+  ]],
+  ['Likely, not confirmed yet', [
+    ['540', 'byte 0, bit 08', 'Sidestand down (Tiger 800 finding; the Sidestand test will check it)'],
+    ['540', 'byte 0, bits 01 / 04', 'Low fuel lamp / engine lamp (Tiger 800 finding)'],
+    ['540', 'byte 5', 'Counter that climbs even at a stop, maybe fuel used'],
+    ['569', 'byte 2, top bit', 'Cruise control engaged (seen on steady highway stretches)'],
+    ['569', 'byte 6', 'Screen moving (1A to 1E during the screen step)'],
+    ['530', 'byte 7', 'Twist grip position while riding'],
+    ['570', 'byte 0 / 2 / 4', 'Engine load / two values that move like temperatures'],
+    ['589', 'byte 3', 'Falls slowly while riding, maybe fuel level'],
+    ['501', 'byte 3', 'Dips when the high beam comes on, likely battery voltage'],
+    ['567', 'byte 3 (95 to 96)', 'Changed once during a right turn'],
+    ['274-277', 'all bytes', 'Motion sensor (lean and acceleration), noisy'],
+  ]],
+  ['Not found yet', [
+    ['?', '', 'Horn'],
+    ['?', '', 'Cruise control buttons'],
+    ['?', '', 'Kill switch and start button (single tests now in the list)'],
+    ['?', '', 'Fog light button press (only the lights-on state in 501)'],
+    ['600-6FF', '', 'Tyre pressures, where TigerTool hears them; not seen through your plug yet'],
+  ]],
+  ['Diagnostics, and never sent by this page', [
+    ['18DB33F1', '29-bit', 'Standard OBD questions to every engine computer (Diag tab, read only)'],
+    ['18DAC1F1', '29-bit', 'Dash diagnostics in TigerTool\'s notes; this page does not use it'],
+    ['591', 'never sent', 'Immobiliser, engine computer side'],
+    ['603', 'never sent', 'Immobiliser, key reader side'],
+    ['602', 'never sent', 'Immobiliser diagnostic reply'],
+    ['604', 'never sent', 'Immobiliser diagnostic request'],
+  ]],
+];
 const PROTECTED = new Set([0x591, 0x603, 0x602, 0x604]);
 const DASH_IDS = [0x518, 0x540, 0x208];
 
@@ -996,6 +1058,12 @@ const STOPPED_STEPS = [
   {name: 'Fog lights', kind: 'toggle', go: 'Fog lights on', end: 'Fog lights off'},
   {name: 'Screen', kind: 'toggle', go: 'Move the screen up with the joystick', end: 'Move the screen back down'},
 ];
+// single tests only, not part of the full stopped run
+const ONE_ONLY_STEPS = [
+  {name: 'Sidestand', kind: 'toggle', go: 'With the bike on its centre stand or held upright, fold the sidestand up', end: 'Put the sidestand back down'},
+  {name: 'Kill switch', kind: 'toggle', go: 'With the engine off, move the kill switch to stop', end: 'Move the kill switch back to run'},
+  {name: 'Start button', kind: 'press', go: 'In neutral, press the start button and let the engine start', end: 'Let go of the start button. Leaving it idling or switching it off are both fine'},
+];
 const G = {on: false, token: 0, audio: null, wake: null, voice: false};
 const LINK = {link: true}, ENDED = {ended: true};
 
@@ -1112,8 +1180,9 @@ $('dropGatt').onclick = () => { if (S.tr instanceof DemoTransport) { logLine('# 
 $('startBtn').onclick = () => watch();
 $('gRide').onclick = () => guided('riding');
 $('gPark').onclick = () => guided('stopped');
-$('gOne').innerHTML = [['Stopped, on the stand', [...RIDING_STEPS, ...STOPPED_STEPS].filter(st => !st.ride)], ['Needs the bike moving', RIDING_STEPS.filter(st => st.ride)]].map(([g, list]) => `<optgroup label="${g}">` + list.map(st => `<option value="${esc(st.name)}">${esc(st.name)}${st.ride ? ' (riding only)' : ''}</option>`).join('') + '</optgroup>').join('');
-$('gOneBtn').onclick = () => { const st = [...RIDING_STEPS, ...STOPPED_STEPS].find(x => x.name === $('gOne').value); if (st) guided(null, st); };
+$('gOne').innerHTML = [['Stopped, on the stand', [...RIDING_STEPS, ...STOPPED_STEPS, ...ONE_ONLY_STEPS].filter(st => !st.ride)], ['Needs the bike moving', RIDING_STEPS.filter(st => st.ride)]].map(([g, list]) => `<optgroup label="${g}">` + list.map(st => `<option value="${esc(st.name)}">${esc(st.name)}${st.ride ? ' (riding only)' : ''}</option>`).join('') + '</optgroup>').join('');
+$('addrList').innerHTML = ADDR_LIST.map(([g, rows], i) => `<details${i < 2 ? ' open' : ''}><summary>${esc(g)} (${rows.length})</summary>` + rows.map(([id, at, what]) => `<div class="ar"><b>${esc(id)}</b><span>${esc(what)}${at ? `<i>${esc(at)}</i>` : ''}</span></div>`).join('') + '</details>').join('');
+$('gOneBtn').onclick = () => { const st = [...RIDING_STEPS, ...STOPPED_STEPS, ...ONE_ONLY_STEPS].find(x => x.name === $('gOne').value); if (st) guided(null, st); };
 $('gEnd').onclick = () => { if (!G.on) return; G.on = false; try { speechSynthesis.cancel(); } catch (e) {} };
 $('stopBtn').onclick = () => stopAll();
 $('mode').onchange = () => { $('oneRow').style.display = $('mode').value === 'one' ? 'flex' : 'none'; };
