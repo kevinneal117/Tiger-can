@@ -111,9 +111,9 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <h2>Guided test</h2>
     <p class="note" style="margin:0 0 10px">The page tells you through your headset what to press, counts down, and stamps that moment in the log, so the log shows which messages change right after. The step is also shown large on screen.</p>
     <button class="pri big" id="gRide" disabled>Start riding steps</button>
-    <p class="note">Indicators, main beam and headlight flash, twice through, about 4 minutes. Tap it before you set off. Only do a step when it's safe; skipping one is fine.</p>
+    <p class="note">Turn signals, high beam and high beam flash, twice through, about 4 minutes. Tap it before you set off. Only do a step when it's safe; skipping one is fine.</p>
     <button class="big" id="gPark" disabled style="margin-top:12px">Start stopped steps</button>
-    <p class="note">Horn, hazards, levers, the menu joystick and other buttons, about 7 minutes. Only with the bike stopped, on its stand, ignition on. It stops by itself if the bike starts moving.</p>
+    <p class="note">Horn, hazards, brake lights, fog lights, the menu joystick and other buttons, about 7 minutes. Only with the bike stopped, on its stand, ignition on. It stops by itself if the bike starts moving.</p>
   </div>
   <div class="card">
     <h2>What to watch</h2>
@@ -761,10 +761,10 @@ function guidedPlan() {
 // ---------- Guided test: speak a step, count down, stamp the moment in the log ----------
 const GQ = /[?&]quicktest\b/.test(location.search) ? 0.08 : 1; // only for automated tests
 const RIDING_STEPS = [
-  {name: 'Left indicator', kind: 'toggle', go: 'Left indicator on', end: 'Left indicator off'},
-  {name: 'Right indicator', kind: 'toggle', go: 'Right indicator on', end: 'Right indicator off'},
-  {name: 'Main beam', kind: 'toggle', go: 'Main beam on, if it is safe', end: 'Main beam off'},
-  {name: 'Headlight flash', kind: 'press', go: 'Flash your headlight a few times', end: 'Stop flashing'},
+  {name: 'Left turn signal', kind: 'toggle', go: 'Left turn signal on', end: 'Left turn signal off'},
+  {name: 'Right turn signal', kind: 'toggle', go: 'Right turn signal on', end: 'Right turn signal off'},
+  {name: 'High beam', kind: 'toggle', go: 'High beam on, if it is safe', end: 'High beam off'},
+  {name: 'High beam flash', kind: 'press', go: 'Flash your high beam a few times', end: 'Stop flashing'},
 ];
 const STOPPED_STEPS = [
   {name: 'Horn', kind: 'press', go: 'Press the horn a few times', end: 'Stop'},
@@ -781,7 +781,7 @@ const STOPPED_STEPS = [
   {name: 'Riding mode', kind: 'toggle', go: 'Change riding mode with the mode button', end: 'Change back to your usual mode'},
   {name: 'Cruise control button', kind: 'toggle', go: 'Turn cruise control on, without setting a speed', end: 'Turn cruise control off'},
   {name: 'Heated grips', kind: 'toggle', go: 'Heated grips on, or skip this if you do not have them', end: 'Heated grips off'},
-  {name: 'Auxiliary lights', kind: 'toggle', go: 'Fog or auxiliary lights on, if fitted', end: 'Those lights off'},
+  {name: 'Fog lights', kind: 'toggle', go: 'Fog lights on', end: 'Fog lights off'},
   {name: 'Screen', kind: 'toggle', go: 'Move the screen up, if it is electric', end: 'Move the screen back down'},
 ];
 const G = {on: false, token: 0, audio: null, wake: null, voice: false};
