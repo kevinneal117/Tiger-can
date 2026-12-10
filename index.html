@@ -204,9 +204,18 @@ button.big{min-height:64px;font-size:18px;width:100%}
   </div>
   <div class="card">
     <h2>Tyre pressures</h2>
-    <p class="note">Listens on messages 600 to 6FF, where TigerTool hears the tyre sensors. Listening only, nothing is sent. The sensors sleep after about 7 minutes parked and wake once the wheels turn, so try it while riding or just after.</p>
+    <p class="note">Watches every message range in turn, so the log catches the tyre pressures wherever your bike sends them. Listening only, nothing is sent. The sensors wake once the wheels turn, so start it before you ride and leave it running.</p>
     <div class="row" style="margin-top:10px"><button id="tpmsBtn" disabled>Listen for tyre pressures</button></div>
     <div id="tpmsOut" style="margin-top:10px"></div>
+    <h2 style="margin-top:16px">What the dash shows</h2>
+    <p class="note">When you stop, type the dash's tyre readings and tap Note. The page writes them in the log with the time, and looks for those numbers in the messages it has seen.</p>
+    <div class="row" style="margin-top:8px">
+      <input id="tyreF" inputmode="decimal" placeholder="Front" aria-label="Front tyre on the dash">
+      <input id="tyreR" inputmode="decimal" placeholder="Rear" aria-label="Rear tyre on the dash">
+      <select id="tyreU" aria-label="Unit on the dash"><option value="psi">psi</option><option value="bar">bar</option><option value="kpa">kPa</option></select>
+    </div>
+    <div class="row" style="margin-top:8px"><button id="tyreBtn">Note the dash readings</button></div>
+    <div id="tyreOut" style="margin-top:10px"></div>
   </div>
 </section>
 
@@ -1040,10 +1049,10 @@ async function watch(forced) {
     const id = parseInt($('oneId').value, 16);
     if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }
     plan = () => [{f: {id}, ms: 3000}];
-  } else if (mode === 'tpms') plan = () => [{f: {block: 6}, ms: 4000}]; // 600-6FF only, where TigerTool hears the tyre sensors
+  } else if (mode === 'tpms') plan = () => [6, 0, 1, 2, 3, 4, 5, 7].map(block => ({f: {block}, ms: block === 6 ? 2500 : 1500})); // every range, 600-6FF (where TigerTool hears the tyre sensors) a little longer: on a keyless bike the pressures may be elsewhere
   else if (mode === 'discover') plan = () => [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500}));
   else plan = () => { const ids = [...S.ids.keys()].sort((a, b) => a - b); return ids.length ? ids.map(id => ({f: {id}, ms: 400})) : [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500})); };
-  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : mode === 'tpms' ? 'IDs 600 to 6FF, listening for tyre pressures' : $('mode').selectedOptions[0].text));
+  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : mode === 'tpms' ? 'every ID range in turn, looking for tyre pressures' : $('mode').selectedOptions[0].text));
   let lastV = performance.now();
   const live = () => run === S.run && S.elm === elm;
   while (live()) {
@@ -1413,7 +1422,7 @@ function tpmsShow() {
   for (const [k, name] of [[0x00, 'Front (600, byte 0 = 00)'], [0x10, 'Rear (600, byte 0 = 10)']]) if (tp[k]) rows.push([name, tp[k].data.map(x => hex(x)).join(' ') + ` (${Math.round((Date.now() - tp[k].at) / 1000)} s ago)`]);
   for (const e of six) if (e.id !== 0x600) rows.push([hex(e.id, 3), e.data.map(x => hex(x)).join(' ') + ` (${e.count} seen)`]);
   out.innerHTML = rows.length ? '<table><tbody>' + rows.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('') + '</tbody></table><p class="note">Raw bytes for now. Note what the dash shows for each tyre, and the scale can be worked out from a saved log.</p>'
-    : `<p class="note">${listening ? 'Listening… nothing on 600 to 6FF yet.' : (S.tpmsTried ? 'Nothing came on 600 to 6FF. On this bike the tyre sensors may reach the dash on wiring that the diagnostic plug doesn\'t see.' : '')}</p>`;
+    : `<p class="note">${listening ? 'Listening on every range… nothing on 600 to 6FF yet. The pressures may be in another message, so note the dash readings below when you stop.' : (S.tpmsTried ? 'Nothing came on 600 to 6FF. On your keyless bike the pressures are probably in another message; the dash readings you note below help find it.' : '')}</p>`;
   if (!listening && tpmsTimer) { clearInterval(tpmsTimer); tpmsTimer = null; }
 }
 $('tpmsBtn').onclick = async () => {
@@ -1422,8 +1431,41 @@ $('tpmsBtn').onclick = async () => {
   watch('tpms');
   clearInterval(tpmsTimer); tpmsTimer = setInterval(tpmsShow, 1000); setTimeout(tpmsShow, 50);
 };
+// Ways a tyre pressure could be written in a message. Each gives the number(s) to look for, from the pressure in kPa (gauge).
+const TYRE_CODES = [
+  ['psi', k => k / 6.895, 1], ['psi × 2', k => k / 6.895 * 2, 1], ['psi × 4', k => k / 6.895 * 4, 1], ['psi × 10', k => k / 6.895 * 10, 2],
+  ['kPa', k => k, 1], ['kPa ÷ 2', k => k / 2, 1], ['kPa ÷ 4', k => k / 4, 1], ['kPa × 10', k => k * 10, 2], ['kPa', k => k, 2],
+  ['kPa absolute', k => k + 101.3, 2], ['kPa absolute ÷ 2', k => (k + 101.3) / 2, 1], ['kPa absolute ÷ 4', k => (k + 101.3) / 4, 1],
+  ['bar × 10', k => k / 10, 1], ['bar × 20', k => k / 5, 1], ['bar × 50', k => k / 2, 1], ['bar × 100', k => k, 2],
+];
+function tyreSearch(fk, rk) {
+  const hits = [];
+  for (const e of S.ids.values()) {
+    const d = e.data;
+    for (const [name, f, w] of TYRE_CODES) {
+      const find = k => { if (k == null) return []; const want = f(k), tol = Math.max(1, want * 0.04), at = [];
+        for (let i = 0; i + w <= d.length; i++) {
+          const vals = w === 1 ? [[d[i], '']] : [[d[i] | (d[i + 1] << 8), ' (low byte first)'], [(d[i] << 8) | d[i + 1], '']];
+          for (const [v, order] of vals) if (Math.abs(v - want) <= tol) at.push({i, order});
+        } return at; };
+      const fa = find(fk), ra = find(rk);
+      if (fk != null && rk != null) { for (const a of fa) for (const b of ra) if (a.i !== b.i && a.order === b.order) hits.push({id: e.id, txt: `${hex(e.id, 3)}: front at byte ${a.i}, rear at byte ${b.i}, as ${name}${w === 2 ? ' (2 bytes' + a.order.replace(' (', ', ').replace(')', '') + ')' : ''}`, both: true}); }
+      else for (const a of fk != null ? fa : ra) hits.push({id: e.id, txt: `${hex(e.id, 3)}: byte ${a.i}, as ${name}${w === 2 ? ' (2 bytes' + a.order.replace(' (', ', ').replace(')', '') + ')' : ''}`, both: false});
+    }
+  }
+  return hits;
+}
+$('tyreBtn').onclick = () => {
+  const u = $('tyreU').value, toK = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : u === 'psi' ? n * 6.895 : u === 'bar' ? n * 100 : n; };
+  const fk = toK($('tyreF').value), rk = toK($('tyreR').value);
+  if (fk == null && rk == null) { $('tyreOut').innerHTML = '<p class="note">Type at least one reading first.</p>'; return; }
+  logLine(`# TYRES on the dash: front ${$('tyreF').value || '?'} rear ${$('tyreR').value || '?'} ${u}`);
+  const hits = tyreSearch(fk, rk), show = hits.slice(0, 12);
+  for (const h of hits.slice(0, 40)) logLine('# TYRES possible match ' + h.txt);
+  $('tyreOut').innerHTML = `<p class="note">Noted in the log at ${esc(stamp())}. ` + (hits.length ? `${hits.length} possible match${hits.length === 1 ? '' : 'es'} in the messages seen so far${hits.length > 12 ? ' (first 12 shown)' : ''}. A real match will keep matching when you note the readings again later, so note them each time you stop.</p><ul>` + show.map(h => `<li>${esc(h.txt)}</li>`).join('') + '</ul>' : 'Nothing in the messages seen so far matches those numbers yet. Keep the listener running and note them again at the next stop.</p>');
+};
 function applyUnits() {
-  $('units').value = UNITS.imp ? 'imperial' : 'metric';
+  $('units').value = UNITS.imp ? 'imperial' : 'metric'; $('tyreU').value = UNITS.imp ? 'psi' : 'bar';
   $('spdU').textContent = uSpeedName(); $('spd2U').textContent = UNITS.imp ? 'km/h' : 'mph';
   document.querySelectorAll('.uS').forEach(e => e.textContent = uSpeedName());
   document.querySelectorAll('.uT').forEach(e => e.textContent = uTempName());
