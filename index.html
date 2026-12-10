@@ -289,6 +289,10 @@ const KNOWN = {
   0x518: {name: 'Engine RPM and road speed', decode: d => d.length >= 4 ? {rpm: le16(d, 0) / 4, kmh: le16(d, 2) / 10} : null},
   0x540: {name: 'Gear and dash lamps', decode: d => d.length >= 1 ? {gear: d[0] >> 4, fuel: !!(d[0] & 1), neutral: !!(d[0] & 2), engine: !!(d[0] & 4), stand: !!(d[0] & 8)} : null},
   0x208: {name: 'ABS wheel sensors', decode: d => d.length >= 5 ? {front: le16(d, 0), rear: le16(d, 2), absStatus: d[4]} : null},
+  // found in Kevin's guided test of 9 Dec 2026, engine off; both rounds agree
+  0x501: {name: 'Turn signal lamps', decode: d => d.length >= 2 ? {left: !!(d[1] & 4), right: !!(d[1] & 8)} : null},
+  0x555: {name: 'High beam', decode: d => d.length >= 1 ? {high: !!(d[0] & 1)} : null},
+  0x567: {name: 'Handlebar switches (high beam flash seen)', decode: d => d.length >= 3 ? {flash: ((d[2] >> 4) & 3) === 2} : null},
   0x591: {name: 'Immobiliser (engine computer side)', decode: () => null},
   0x603: {name: 'Immobiliser (key reader side)', decode: () => null},
   0x602: {name: 'Immobiliser diagnostic reply', decode: () => null},
@@ -329,6 +333,9 @@ function describe(id, data) {
   if (id === 0x518) return `${Math.round(v.rpm)} rpm, ${uSpeed(v.kmh).toFixed(1)} ${uSpeedName()}`;
   if (id === 0x540) return `gear ${v.gear === 0 ? 'N' : v.gear}${v.neutral ? ', neutral' : ''}${v.stand ? ', stand down' : ''}${v.fuel ? ', fuel' : ''}${v.engine ? ', engine' : ''}`;
   if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
+  if (id === 0x501) return v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off';
+  if (id === 0x555) return v.high ? 'high beam on' : 'high beam off';
+  if (id === 0x567) return v.flash ? 'high beam flash pressed' : k.name;
   return k.name;
 }
 
@@ -459,7 +466,7 @@ class Elm {
     ];
     this.obdVia = null;
     try {
-      for (const c of ['ATCRA', 'ATCF000', 'ATCM000', 'ATH1', 'ATS1']) await this.cmd(c);
+      await this.clearFilters(); await this.cmd('ATH1'); await this.cmd('ATS1');
       for (const w of ways) {
         for (const c of w.setup) await this.cmd(c);
         trace.push('# trying ' + w.name);
@@ -475,7 +482,10 @@ class Elm {
   // ---- Read-only diagnostics on the engine computer (29-bit CAN, address D5, as TigerTool uses) ----
   // Only two kinds of question can ever go out from here: read a data item (22) and read fault codes (19 01 / 19 02).
   // Nothing here clears codes, writes, unlocks or starts a routine.
+  // The watch filters would hide a reply from the engine computer; open them up for 11-bit and 29-bit
+  async clearFilters() { for (const c of ['ATCRA', 'ATCF000', 'ATCM000', 'ATCF00000000', 'ATCM00000000']) await this.cmd(c); }
   async diagOpen() {
+    await this.clearFilters();
     for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF1', 'ATCFC1', 'ATCP18', 'ATSHDAD5F1', 'ATSTFF']) await this.cmd(c);
     this.inDiag = true;
   }
@@ -629,7 +639,7 @@ class DemoTransport {
     if (c === 'ATR0' || c === 'ATR1') { this.r = c.endsWith('1'); return this.out('OK\r\r>'); }
     if (c.startsWith('ATSP')) { this.sp = c.slice(4); return this.out('OK\r\r>'); }
     if (c.startsWith('ATSH')) { this.sh = c.slice(4); return this.out('OK\r\r>'); }
-    if (this.sp === '7' && this.sh === 'DAD5F1' && /^(22|19)[0-9A-F]{4}$/.test(c)) return this.out(this.uds(c));
+    if (this.sp === '7' && this.sh === 'DAD5F1' && /^(22|19)[0-9A-F]{4}$/.test(c)) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>'); // a watch filter hides the reply, as on the bike
     if (c === 'ATMA') {
       let sent = 0; const unfiltered = this.cra == null && this.cm === 0;
       this.mon = setInterval(() => {
