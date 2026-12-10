@@ -4,7 +4,7 @@ A one-page tool (`index.html`) that talks to a Vgate iCar Pro Bluetooth 4.0 scan
 
 ## Safety first
 
-**Only send messages with the bike stationary: on its stand, engine off or idling.** The Tiger's ABS, throttle, dash and lights all talk on this bus, and a sent message can change what they do. Sending is off every time the page opens, needs a tick to turn on, and asks you to confirm the bike is on its stand before each send. The immobiliser messages (591 and 603) can never be sent from the page.
+**Only send messages with the bike stationary: on its stand, engine off or idling.** The Tiger's ABS, throttle, dash and lights all talk on this bus, and a sent message can change what they do. Sending is off every time the page opens, needs a tick to turn on, and asks you to confirm the bike is on its stand before each send. The immobiliser messages (591, 602, 603 and 604) can never be sent from the page.
 
 ## What you need
 
@@ -27,6 +27,10 @@ A one-page tool (`index.html`) that talks to a Vgate iCar Pro Bluetooth 4.0 scan
 4. **Messages tab:** every message ID seen, its bytes, and how often it arrives. Bytes flash amber when they change.
    - To find what a handlebar button does: pick **Discover all IDs** on the Dash tab and let it run a minute. Then switch to **Cycle through every ID found**, take a snapshot, press the button, and tick **Show only messages that differ**. Changed bytes get a red outline.
 5. **Log tab:** every line from the scanner with a timestamp. **Save log** shares it as a text file. Use **Add marker** before you press a button so you can find the moment later. The log keeps the whole ride; a three-hour ride is a few MB. If the phone pauses the page (screen off, another app, a call), the log gets a **PAUSED** line saying from when to when nothing could be logged.
+
+6. **Diag tab:** **Read details and fault codes** asks the engine computer for its VIN, serial number, programming date and tune details, and for any stored fault codes. It only asks read questions: it never clears codes, writes or unlocks anything, and the page refuses any other question. It stops watching while it asks, then puts the scanner back on the bike bus. Everything it reads goes in the log as **DIAG** lines.
+   - **Listen for tyre pressures** watches messages 600 to 6FF and shows any tyre sensor bytes it hears, front and rear. It only listens. The sensors sleep after about 7 minutes parked and wake once the wheels turn, so try it while riding or just after. If nothing shows, the tyre sensors may reach the dash on wiring that the diagnostic plug doesn't see.
+7. **More > Units:** Imperial (mph, miles, °F, psi) or Metric (km/h, km, °C, bar). The phone remembers the choice. The log always keeps the bike's own numbers.
 
 If the Bluetooth link drops or the scanner stops answering, the page reconnects to the same scanner by itself and carries on watching. The log gets a **LINK LOST** line when it drops and a **LINK BACK** line when it returns, so you can see exactly which stretch of the ride is missing. If your browser only allows reconnecting after a tap, the Connect button turns into **Reconnect**. In demo mode, **More** has two buttons that pretend the link drops, so you can watch this happen.
 
@@ -51,7 +55,8 @@ These were worked out by Tiger 800 and 900 owners. They are likely on the 1200 b
 | 518 | Bytes 0-1: RPM x4. Bytes 2-3: speed in km/h x10 (low byte first) | Likely |
 | 540 | Byte 0 top half: gear (0 = neutral). Bottom half: 1 fuel, 2 neutral lamp, 4 engine lamp, 8 side stand down | Likely |
 | 208 | Front and rear wheel sensor counts, ABS and traction status, a counter | Likely |
-| 591, 603 | Immobiliser. Read only, never sent | Known |
+| 591, 602, 603, 604 | Immobiliser and its diagnostic request and reply. Never sent | Known |
+| 600 | Tyre pressures, byte 0 says which tyre (00 front, 10 rear), as TigerTool reads it. Not seen on this bike's diagnostic plug yet | Unconfirmed |
 | Switch cubes | Not known yet. Use the snapshot method above to find them | Unknown |
 
 Bus details: 500 kbit/s, 11-bit IDs, pins 6 (CAN high) and 14 (CAN low) of the diagnostic plug.

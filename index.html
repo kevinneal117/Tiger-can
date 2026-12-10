@@ -57,7 +57,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;col
 .lbl{display:block;font-size:12px;color:var(--mute)}
 .dec{display:block;font-size:12px;color:var(--ok)}
 .log{font-family:ui-monospace,Menlo,monospace;font-size:12px;white-space:pre-wrap;max-height:55vh;overflow:auto;background:var(--bg);border-radius:10px;padding:10px;margin-top:10px}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav button{border:0;border-radius:0;background:none;min-height:56px;font-size:14px;color:var(--mute)}
 nav button.sel{color:var(--acc);font-weight:700}
 .warnbox{border-left:4px solid var(--acc);padding:10px 12px;background:var(--bg);border-radius:8px;font-size:14px;margin:10px 0}
@@ -95,8 +95,8 @@ button.big{min-height:64px;font-size:18px;width:100%}
       <div>
         <div class="big"><span id="rpm">–</span> <span class="unit">rpm</span></div>
         <div class="rpmbar"><i id="rpmbar"></i></div>
-        <div class="big"><span id="spd">–</span> <span class="unit">mph</span></div>
-        <div class="note"><span id="kmh">–</span> km/h · battery <span id="volt">–</span></div>
+        <div class="big"><span id="spd">–</span> <span class="unit" id="spdU">mph</span></div>
+        <div class="note"><span id="kmh">–</span> <span id="spd2U">km/h</span> · battery <span id="volt">–</span></div>
       </div>
     </div>
     <div class="lamps">
@@ -138,10 +138,10 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <h2>Standard engine values</h2>
     <div class="obd" id="obd">
       <div><b id="o-rpm">–</b><span>RPM</span></div>
-      <div><b id="o-spd">–</b><span>Speed km/h</span></div>
-      <div><b id="o-clt">–</b><span>Coolant °C</span></div>
+      <div><b id="o-spd">–</b><span>Speed <i class="uS">km/h</i></span></div>
+      <div><b id="o-clt">–</b><span>Coolant <i class="uT">°C</i></span></div>
       <div><b id="o-tps">–</b><span>Throttle %</span></div>
-      <div><b id="o-iat">–</b><span>Intake air °C</span></div>
+      <div><b id="o-iat">–</b><span>Intake air <i class="uT">°C</i></span></div>
       <div><b id="o-ecuv">–</b><span>ECU volts</span></div>
     </div>
     <div class="row" style="margin-top:10px"><button id="obdBtn" disabled>Ask the engine computer</button></div>
@@ -180,6 +180,21 @@ button.big{min-height:64px;font-size:18px;width:100%}
 </section>
 
 <!-- SETTINGS / SEND -->
+<section class="tab" id="tab-diag">
+  <div class="card">
+    <h2>Engine computer check</h2>
+    <p class="note">Asks the engine computer for its details and any stored fault codes, the same way TigerTool does. It only asks questions: it never clears codes, changes settings or unlocks anything. Ignition on; the engine can be off.</p>
+    <div class="row" style="margin-top:10px"><button class="pri" id="diagBtn" disabled>Read details and fault codes</button></div>
+    <div id="diagOut" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+    <h2>Tyre pressures</h2>
+    <p class="note">Listens on messages 600 to 6FF, where TigerTool hears the tyre sensors. Listening only, nothing is sent. The sensors sleep after about 7 minutes parked and wake once the wheels turn, so try it while riding or just after.</p>
+    <div class="row" style="margin-top:10px"><button id="tpmsBtn" disabled>Listen for tyre pressures</button></div>
+    <div id="tpmsOut" style="margin-top:10px"></div>
+  </div>
+</section>
+
 <section class="tab" id="tab-more">
   <div class="card">
     <h2>Scanner</h2>
@@ -200,6 +215,11 @@ button.big{min-height:64px;font-size:18px;width:100%}
     </div>
   </div>
   <div class="card">
+    <h2>Units</h2>
+    <div class="row"><select id="units" aria-label="Units"><option value="imperial">Imperial: mph, miles, °F, psi</option><option value="metric">Metric: km/h, km, °C, bar</option></select></div>
+    <p class="note">Remembered on this phone. The log always keeps the bike's own numbers.</p>
+  </div>
+  <div class="card">
     <h2>Sending messages</h2>
     <div class="warnbox">Sending messages can change what the ABS, throttle or dash do. Only send with the bike on its stand, engine off or idling.</div>
     <label class="chk"><input type="checkbox" id="allowSend"> <span>Allow sending for this visit (turns itself off when the page reloads)</span></label>
@@ -212,7 +232,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
       </div>
       <p class="note">How many times, and the gap between them in milliseconds.</p>
       <div class="row" style="margin-top:8px"><button class="pri" id="sendBtn" disabled>Send…</button></div>
-      <p class="note">The immobiliser messages (591 and 603) are always blocked.</p>
+      <p class="note">The immobiliser messages (591, 602, 603 and 604) are always blocked.</p>
     </div>
   </div>
   <div class="card">
@@ -226,6 +246,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
   <button class="sel" data-tab="dash">Dash</button>
   <button data-tab="msgs">Messages</button>
   <button data-tab="log">Log</button>
+  <button data-tab="diag">Diag</button>
   <button data-tab="more">More</button>
 </nav>
 
@@ -267,10 +288,18 @@ const KNOWN = {
   0x208: {name: 'ABS wheel sensors', decode: d => d.length >= 5 ? {front: le16(d, 0), rear: le16(d, 2), absStatus: d[4]} : null},
   0x591: {name: 'Immobiliser (engine computer side)', decode: () => null},
   0x603: {name: 'Immobiliser (key reader side)', decode: () => null},
+  0x602: {name: 'Immobiliser diagnostic reply', decode: () => null},
+  0x604: {name: 'Immobiliser diagnostic request', decode: () => null},
 };
-const PROTECTED = new Set([0x591, 0x603]);
+const PROTECTED = new Set([0x591, 0x603, 0x602, 0x604]);
 const DASH_IDS = [0x518, 0x540, 0x208];
 
+// Units: metric or imperial, remembered on this phone between visits
+const UNITS = {get imp() { try { return localStorage.getItem('tigercan.units') !== 'metric'; } catch (e) { return true; } }};
+const uSpeed = kmh => UNITS.imp ? kmh * 0.621371 : kmh, uSpeedName = () => UNITS.imp ? 'mph' : 'km/h';
+const uDist = km => UNITS.imp ? km * 0.621371 : km, uDistName = () => UNITS.imp ? 'miles' : 'km';
+const uTemp = c => UNITS.imp ? c * 9 / 5 + 32 : c, uTempName = () => UNITS.imp ? '°F' : '°C';
+const uPress = kpa => UNITS.imp ? kpa * 0.145038 : kpa / 100, uPressName = () => UNITS.imp ? 'psi' : 'bar';
 const hex = (n, w = 2) => n.toString(16).toUpperCase().padStart(w, '0');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Bluetooth errors on iPhone browsers sometimes arrive as plain strings or objects with no message; always get words out of them
@@ -294,7 +323,7 @@ function span(ms) { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : 
 function describe(id, data) {
   const k = KNOWN[id]; if (!k) return '';
   const v = k.decode(data); if (!v) return k.name;
-  if (id === 0x518) return `${Math.round(v.rpm)} rpm, ${v.kmh.toFixed(1)} km/h`;
+  if (id === 0x518) return `${Math.round(v.rpm)} rpm, ${uSpeed(v.kmh).toFixed(1)} ${uSpeedName()}`;
   if (id === 0x540) return `gear ${v.gear === 0 ? 'N' : v.gear}${v.neutral ? ', neutral' : ''}${v.stand ? ', stand down' : ''}${v.fuel ? ', fuel' : ''}${v.engine ? ', engine' : ''}`;
   if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
   return k.name;
@@ -424,6 +453,25 @@ class Elm {
     } finally { await this.cmd('ATCAF0'); }
     return out;
   }
+  // ---- Read-only diagnostics on the engine computer (29-bit CAN, address D5, as TigerTool uses) ----
+  // Only two kinds of question can ever go out from here: read a data item (22) and read fault codes (19 01 / 19 02).
+  // Nothing here clears codes, writes, unlocks or starts a routine.
+  async diagOpen() {
+    for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF1', 'ATCFC1', 'ATCP18', 'ATSHDAD5F1', 'ATSTFF']) await this.cmd(c);
+    this.inDiag = true;
+  }
+  async diagClose() {
+    this.inDiag = false;
+    for (const c of ['ATST32', 'ATCAF0', 'ATCFC0', 'ATSP6', 'ATH1', 'ATS1']) { try { await this.cmd(c); } catch (e) {} }
+  }
+  async diagAsk(bytes) {
+    const ok = (bytes[0] === 0x22 && bytes.length === 3) || (bytes[0] === 0x19 && (bytes[1] === 0x01 || bytes[1] === 0x02) && bytes.length === 3);
+    if (!ok || !this.inDiag) throw new Error('Only read-only questions are allowed here');
+    let lines = await this.cmd(bytes.map(b => hex(b)).join(''), 6000);
+    let r = udsReply(lines, bytes[0]);
+    for (let n = 0; n < 3 && r && r.pending; n++) { await sleep(400); lines = await this.cmd(bytes.map(b => hex(b)).join(''), 6000); r = udsReply(lines, bytes[0]); }
+    return r; // {data: [...]} after the positive-reply byte, {neg: code}, or null if nothing came back
+  }
   async send(id, data, count = 1, gap = 100) {
     if (PROTECTED.has(id)) throw new Error('That ID is blocked');
     if (!data.length || data.length > 8) throw new Error('Give 1 to 8 data bytes');
@@ -443,6 +491,51 @@ function decodeObd(o) {
   if (o[0x0F]?.length >= 1) r.intake = o[0x0F][0] - 40;
   if (o[0x42]?.length >= 2) r.ecuV = (o[0x42][0] * 256 + o[0x42][1]) / 1000;
   return r;
+}
+
+// One reply from the scanner in 29-bit mode with headers on, like "18 DA F1 D5 06 62 F1 90 ..." (one CAN frame per line).
+// Put the frames from the engine computer (18DAF1D5) back together and return what it said.
+function udsReply(lines, sid) {
+  const frames = [];
+  for (const l of lines) {
+    const h = l.replace(/\s/g, '').toUpperCase();
+    if (!/^18DAF1[0-9A-F]{2}([0-9A-F]{2})+$/.test(h)) continue;
+    frames.push(h.slice(8).match(/../g).map(x => parseInt(x, 16)));
+  }
+  if (!frames.length) return null;
+  let msg = [];
+  const f0 = frames[0], kind = f0[0] >> 4;
+  if (kind === 0) msg = f0.slice(1, 1 + (f0[0] & 15));
+  else if (kind === 1) {
+    const len = ((f0[0] & 15) << 8) | f0[1]; msg = f0.slice(2);
+    for (const f of frames.slice(1)) if ((f[0] >> 4) === 2) msg = msg.concat(f.slice(1));
+    msg = msg.slice(0, len);
+  } else return null;
+  if (msg[0] === 0x7F) return msg[2] === 0x78 ? {pending: true} : {neg: msg[2]};
+  if (msg[0] === (sid | 0x40)) return {data: msg.slice(1)};
+  return null;
+}
+// a 3-byte fault code -> "P0123-1C"
+function dtcText(a, b, c) {
+  const n = (a << 8) | b;
+  return 'PCBU'[n >> 14] + hex(n & 0x3FFF, 4) + '-' + hex(c);
+}
+const NRC = {0x11: 'not supported', 0x12: 'not supported', 0x13: 'bad length', 0x22: 'not right now', 0x31: 'not available on this bike', 0x33: 'locked', 0x7F: 'not in this mode'};
+const DIAG_IDS = [
+  [0xF190, 'VIN', 'text'],
+  [0xF18C, 'Engine computer serial', 'text'],
+  [0xF199, 'Date (programmed)', 'date'],
+  [0xF1A0, 'Item F1A0 (tune details)', 'auto'],
+  [0xF1A2, 'Item F1A2 (tune details)', 'auto'],
+  [0xF1A7, 'Item F1A7 (tune details)', 'auto'],
+  [0xF1AE, 'Item F1AE (tune details)', 'auto'],
+];
+function diagValue(kind, d) {
+  const printable = d.length && d.every(x => x >= 0x20 && x < 0x7F);
+  const hx = d.map(x => hex(x)).join(' ');
+  if (kind === 'text' || (kind === 'auto' && printable)) return printable ? d.map(x => String.fromCharCode(x)).join('').trim() : hx;
+  if (kind === 'date' && (d.length === 3 || d.length === 4)) return hx.replace(/ /g, '') + ' (as stored, likely year month day)';
+  return hx;
 }
 
 // ---------- Demo: a pretend ELM327 on a pretend bike ----------
@@ -477,7 +570,27 @@ class DemoTransport {
       [0x2D0, [this.btn, 0, 0, 0]],
       [0x110, [cnt, 0x40, 0x12, 0, 0, 0, 0, 0]],
       [0x3A4, [0x5C, 0x01, 0, 0]],
+      ...(Math.floor(t * 25) % 25 === 0 ? [[0x600, [Math.floor(t) % 2 ? 0x10 : 0x00, 0x8C, 0x3C, 0x00, 0, 0, 0, 0]]] : []),
     ];
+  }
+  // pretend engine computer at 18DAD5F1, answering the read-only questions with ELM-style frame lines
+  uds(c) {
+    const q = c.match(/../g).map(x => parseInt(x, 16)), H = '18 DA F1 D5 ';
+    const a = s => [...s].map(ch => ch.charCodeAt(0));
+    let msg;
+    if (q[0] === 0x22) {
+      const did = (q[1] << 8) | q[2];
+      const v = {0xF190: a('SMTDEMO1234567890'), 0xF18C: a('DEMO0042'), 0xF199: [0x18, 0x03, 0x15], 0xF1A0: a('T1234'), 0xF1A7: [0x00, 0x03]}[did];
+      msg = v ? [0x62, q[1], q[2], ...v] : [0x7F, 0x22, 0x31];
+    } else if (q[1] === 0x01) msg = [0x59, 0x01, 0xFF, 0x00, 0x00, 0x02];
+    else msg = [0x59, 0x02, 0xFF, 0x01, 0x23, 0x1C, 0x08, 0x05, 0x62, 0x00, 0x08];
+    const frames = [];
+    if (msg.length <= 7) frames.push([msg.length, ...msg]);
+    else {
+      frames.push([0x10 | (msg.length >> 8), msg.length & 255, ...msg.slice(0, 6)]);
+      for (let i = 6, n = 1; i < msg.length; i += 7, n++) frames.push([0x20 | (n & 15), ...msg.slice(i, i + 7)]);
+    }
+    return frames.map(f => H + f.map(x => hex(x)).join(' ')).join('\r') + '\r\r>';
   }
   match(id) { return this.cra != null ? id === this.cra : ((id & this.cm) === (this.cf & this.cm)); }
   async write(s) {
@@ -493,6 +606,9 @@ class DemoTransport {
     if (c.startsWith('ATCM')) { this.cm = parseInt(c.slice(4), 16); return this.out('OK\r\r>'); }
     if (c === 'ATCAF1' || c === 'ATCAF0') { this.caf = c.endsWith('1'); return this.out('OK\r\r>'); }
     if (c === 'ATR0' || c === 'ATR1') { this.r = c.endsWith('1'); return this.out('OK\r\r>'); }
+    if (c.startsWith('ATSP')) { this.sp = c.slice(4); return this.out('OK\r\r>'); }
+    if (c.startsWith('ATSH')) { this.sh = c.slice(4); return this.out('OK\r\r>'); }
+    if (this.sp === '7' && this.sh === 'DAD5F1' && /^(22|19)[0-9A-F]{4}$/.test(c)) return this.out(this.uds(c));
     if (c === 'ATMA') {
       let sent = 0; const unfiltered = this.cra == null && this.cm === 0;
       this.mon = setInterval(() => {
@@ -603,6 +719,7 @@ document.addEventListener('visibilitychange', () => logLine(document.hidden ? '#
 function onFrame(f) {
   const now = performance.now(); let e = S.ids.get(f.id);
   if (!e) { e = {id: f.id, data: f.data, count: 0, first: now, changed: f.data.map(() => 0)}; S.ids.set(f.id, e); }
+  if (f.id === 0x600 && f.data.length) (S.tpms = S.tpms || {})[f.data[0]] = {data: f.data, at: Date.now()}; // byte 0: 00 front, 10 rear (as TigerTool reads it)
   f.data.forEach((b, i) => { if (e.data[i] !== b) e.changed[i] = now; });
   e.data = f.data; e.count++; e.last = now;
   if (f.id === 0x518 || f.id === 0x540) { const v = KNOWN[f.id].decode(f.data); if (v) { Object.assign(S.last, v); if (f.id === 0x518) S.last.kmhAt = Date.now(); } }
@@ -616,7 +733,7 @@ function render() {
     const v = S.last;
     if (v.gear != null) $('gear').textContent = v.gear === 0 ? 'N' : v.gear;
     if (v.rpm != null) { $('rpm').textContent = Math.round(v.rpm).toLocaleString(); $('rpmbar').style.width = Math.min(100, v.rpm / 100) + '%'; }
-    if (v.kmh != null) { $('spd').textContent = Math.round(v.kmh * 0.621371); $('kmh').textContent = v.kmh.toFixed(0); }
+    if (v.kmh != null) { $('spd').textContent = Math.round(uSpeed(v.kmh)); $('kmh').textContent = Math.round(UNITS.imp ? v.kmh : v.kmh * 0.621371); }
     for (const [k, cls] of [['neutral', ''], ['stand', 'amb'], ['fuel', 'amb'], ['engine', 'red']]) if (v[k] != null) $('l-' + k).className = 'lamp' + (v[k] ? ' lit ' + cls : '');
     const now = performance.now(), only = $('onlyChanged').checked;
     let list = [...S.ids.values()].sort((a, b) => a.id - b.id);
@@ -637,7 +754,7 @@ function render() {
 setInterval(render, 250);
 
 function enable(on) {
-  for (const id of ['startBtn', 'obdBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark']) $(id).disabled = !on;
+  for (const id of ['startBtn', 'obdBtn', 'diagBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark']) $(id).disabled = !on;
   $('sendBtn').disabled = !on;
   $('connectBtn').textContent = S.tr ? 'Disconnect' : 'Connect';
 }
@@ -666,7 +783,7 @@ function disconnect() {
 }
 function alertBox(msg) { $('modeNote').textContent = msg; }
 
-async function stopAll() { S.run++; $('stopBtn').disabled = true; $('startBtn').disabled = !S.elm || !!S.recovering; if (S.elm && !S.recovering) { try { await S.elm.stopMonitor(); } catch (e) {} } }
+async function stopAll() { S.run++; S.watchMode = null; $('stopBtn').disabled = true; $('startBtn').disabled = !S.elm || !!S.recovering; if (S.elm && !S.recovering) { try { await S.elm.stopMonitor(); } catch (e) {} } }
 
 // The link to the scanner went down or stopped answering: mark the gap in the log, then keep reconnecting to the
 // same scanner (no picker) until it answers again, or until you tap Disconnect. Watching carries on afterwards.
@@ -734,9 +851,10 @@ async function watch(forced) {
     const id = parseInt($('oneId').value, 16);
     if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }
     plan = () => [{f: {id}, ms: 3000}];
-  } else if (mode === 'discover') plan = () => [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500}));
+  } else if (mode === 'tpms') plan = () => [{f: {block: 6}, ms: 4000}]; // 600-6FF only, where TigerTool hears the tyre sensors
+  else if (mode === 'discover') plan = () => [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500}));
   else plan = () => { const ids = [...S.ids.keys()].sort((a, b) => a - b); return ids.length ? ids.map(id => ({f: {id}, ms: 400})) : [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500})); };
-  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : $('mode').selectedOptions[0].text));
+  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : mode === 'tpms' ? 'IDs 600 to 6FF, listening for tyre pressures' : $('mode').selectedOptions[0].text));
   let lastV = performance.now();
   const live = () => run === S.run && S.elm === elm;
   while (live()) {
@@ -862,7 +980,7 @@ async function gStep(tok, set, i, n, st, stopped) {
 async function guided(set) {
   if (!S.elm || G.on || S.recovering) return;
   const stopped = set === 'stopped';
-  if (stopped && movingNow()) { alertBox(`The bike looks like it's moving (${Math.round(S.last.kmh)} km/h from message 518), so the stopped steps won't start.`); return; }
+  if (stopped && movingNow()) { alertBox(`The bike looks like it's moving (${Math.round(uSpeed(S.last.kmh))} ${uSpeedName()} from message 518), so the stopped steps won't start.`); return; }
   unlockAudio(); // first thing in the tap
   const tok = ++G.token; G.on = true; G.moving = false;
   const steps = stopped ? STOPPED_STEPS : [...RIDING_STEPS, ...RIDING_STEPS];
@@ -885,7 +1003,7 @@ async function guided(set) {
     await say('Guided test finished. Thank you.');
   } catch (e) {
     if (e !== ENDED) { why = 'stopped by an error: ' + errText(e); }
-    else if (G.moving) { why = `stopped because the bike started moving (${Math.round(S.last.kmh)} km/h from message 518)`; say('Stopping. The bike seems to be moving.'); }
+    else if (G.moving) { why = `stopped because the bike started moving (${Math.round(uSpeed(S.last.kmh))} ${uSpeedName()} from message 518)`; say('Stopping. The bike seems to be moving.'); }
     else why = 'stopped';
   } finally {
     if (tok === G.token) {
@@ -925,13 +1043,74 @@ $('obdBtn').onclick = async () => {
   const run = S.run; await stopAll(); $('obdBtn').disabled = true;
   try {
     const r = decodeObd(await S.elm.obd([0x0C, 0x0D, 0x05, 0x11, 0x0F, 0x42]));
-    $('o-rpm').textContent = r.rpm != null ? Math.round(r.rpm) : '–'; $('o-spd').textContent = r.kmh ?? '–';
-    $('o-clt').textContent = r.coolant ?? '–'; $('o-tps').textContent = r.throttle != null ? r.throttle.toFixed(0) : '–';
-    $('o-iat').textContent = r.intake ?? '–'; $('o-ecuv').textContent = r.ecuV != null ? r.ecuV.toFixed(1) : '–';
+    $('o-rpm').textContent = r.rpm != null ? Math.round(r.rpm) : '–'; $('o-spd').textContent = r.kmh != null ? Math.round(uSpeed(r.kmh)) : '–';
+    $('o-clt').textContent = r.coolant != null ? Math.round(uTemp(r.coolant)) : '–'; $('o-tps').textContent = r.throttle != null ? r.throttle.toFixed(0) : '–';
+    $('o-iat').textContent = r.intake != null ? Math.round(uTemp(r.intake)) : '–'; $('o-ecuv').textContent = r.ecuV != null ? r.ecuV.toFixed(1) : '–';
     logLine('# engine values: ' + JSON.stringify(r));
   } catch (e) { alertBox(errText(e)); }
   $('obdBtn').disabled = !S.elm;
 };
+$('diagBtn').onclick = async () => {
+  await stopAll(); $('diagBtn').disabled = true;
+  const out = $('diagOut'), rows = [], add = (k, v) => { rows.push(`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`); out.innerHTML = '<table><tbody>' + rows.join('') + '</tbody></table>'; };
+  out.innerHTML = '<p class="note">Asking the engine computer…</p>';
+  logLine('# DIAG START: read-only questions to the engine computer (18DAD5F1)');
+  const elm = S.elm;
+  try {
+    await elm.diagOpen();
+    let any = false;
+    for (const [did, name, kind] of DIAG_IDS) {
+      let r = null; try { r = await elm.diagAsk([0x22, did >> 8, did & 255]); } catch (e) { r = null; }
+      if (r && r.data) { any = true; const v = diagValue(kind, r.data.slice(2)); add(name, v); logLine(`# DIAG ${hex(did, 4)} ${name}: ${v} [${r.data.slice(2).map(x => hex(x)).join(' ')}]`); }
+      else if (r && r.neg != null) { any = true; logLine(`# DIAG ${hex(did, 4)} ${name}: refused (${hex(r.neg)} ${NRC[r.neg] || ''})`); }
+      else logLine(`# DIAG ${hex(did, 4)} ${name}: no answer`);
+    }
+    if (!any) { add('Engine computer', 'No answer. Check the ignition is on and the kill switch is on RUN.'); return; }
+    let count = null;
+    try { const r = await elm.diagAsk([0x19, 0x01, 0x08]); if (r && r.data && r.data.length >= 5) count = (r.data[3] << 8) | r.data[4]; } catch (e) {}
+    const codes = [];
+    try {
+      const r = await elm.diagAsk([0x19, 0x02, 0x08]);
+      if (r && r.data) for (let i = 2; i + 3 < r.data.length; i += 4) codes.push(dtcText(r.data[i], r.data[i + 1], r.data[i + 2]));
+      else if (r && r.neg != null) logLine(`# DIAG fault codes: refused (${hex(r.neg)} ${NRC[r.neg] || ''})`);
+    } catch (e) {}
+    add('Stored fault codes', codes.length ? codes.join(', ') : (count === 0 ? 'None' : count != null ? `${count} (the list didn't come back)` : 'No answer'));
+    logLine(`# DIAG fault codes: count ${count ?? '?'}; ${codes.length ? codes.join(' ') : 'none listed'}`);
+  } catch (e) { add('Problem', errText(e)); logLine('# DIAG problem: ' + errText(e)); }
+  finally {
+    try { await elm.diagClose(); } catch (e) {}
+    logLine('# DIAG END');
+    $('diagBtn').disabled = !S.elm;
+  }
+};
+let tpmsTimer = null;
+function tpmsShow() {
+  const out = $('tpmsOut'), listening = S.watchMode === 'tpms';
+  $('tpmsBtn').textContent = listening ? 'Stop listening' : 'Listen for tyre pressures';
+  const six = [...S.ids.values()].filter(e => e.id >= 0x600 && e.id <= 0x6FF).sort((a, b) => a.id - b.id);
+  const rows = [], tp = S.tpms || {};
+  for (const [k, name] of [[0x00, 'Front (600, byte 0 = 00)'], [0x10, 'Rear (600, byte 0 = 10)']]) if (tp[k]) rows.push([name, tp[k].data.map(x => hex(x)).join(' ') + ` (${Math.round((Date.now() - tp[k].at) / 1000)} s ago)`]);
+  for (const e of six) if (e.id !== 0x600) rows.push([hex(e.id, 3), e.data.map(x => hex(x)).join(' ') + ` (${e.count} seen)`]);
+  out.innerHTML = rows.length ? '<table><tbody>' + rows.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('') + '</tbody></table><p class="note">Raw bytes for now. Note what the dash shows for each tyre, and the scale can be worked out from a saved log.</p>'
+    : `<p class="note">${listening ? 'Listening… nothing on 600 to 6FF yet.' : (S.tpmsTried ? 'Nothing came on 600 to 6FF. On this bike the tyre sensors may reach the dash on wiring that the diagnostic plug doesn\'t see.' : '')}</p>`;
+  if (!listening && tpmsTimer) { clearInterval(tpmsTimer); tpmsTimer = null; }
+}
+$('tpmsBtn').onclick = async () => {
+  S.tpmsTried = true;
+  if (S.watchMode === 'tpms') { await stopAll(); tpmsShow(); return; }
+  watch('tpms');
+  clearInterval(tpmsTimer); tpmsTimer = setInterval(tpmsShow, 1000); setTimeout(tpmsShow, 50);
+};
+function applyUnits() {
+  $('units').value = UNITS.imp ? 'imperial' : 'metric';
+  $('spdU').textContent = uSpeedName(); $('spd2U').textContent = UNITS.imp ? 'km/h' : 'mph';
+  document.querySelectorAll('.uS').forEach(e => e.textContent = uSpeedName());
+  document.querySelectorAll('.uT').forEach(e => e.textContent = uTempName());
+  for (const id of ['spd', 'kmh', 'o-spd', 'o-clt', 'o-iat']) $(id).textContent = '–';
+  dirty = true;
+}
+$('units').onchange = () => { try { localStorage.setItem('tigercan.units', $('units').value); } catch (e) {} applyUnits(); };
+applyUnits();
 $('baseBtn').onclick = () => { S.base = new Map([...S.ids].map(([k, e]) => [k, e.data.slice()])); $('baseNote').textContent = `Snapshot taken at ${stamp()} with ${S.base.size} IDs. Press one button now.`; logLine('# snapshot'); dirty = true; };
 $('markBtn').onclick = () => { const n = (S.marks = (S.marks || 0) + 1); logLine('# MARKER ' + n); $('markBtn').textContent = 'Add marker (' + n + ')'; };
 $('onlyChanged').onchange = () => { dirty = true; };
