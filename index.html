@@ -195,6 +195,14 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <div id="diagOut" style="margin-top:10px"></div>
   </div>
   <div class="card">
+    <h2>More checks, one at a time</h2>
+    <p class="note">Each button asks one thing and only reads. Nothing here clears codes, bleeds the ABS or changes a setting.</p>
+    <div class="row" style="margin-top:10px"><button id="ffBtn" disabled>Freeze frame</button><button id="o2Btn" disabled>Oxygen sensor</button></div>
+    <div class="row" style="margin-top:8px"><button id="tbBtn" disabled>Throttle balance</button><button id="absBtn" disabled>ABS fault codes</button></div>
+    <p class="note"><b>Freeze frame:</b> the engine readings saved when a fault code was stored. Ignition on. <b>Oxygen sensor:</b> engine idling and warm. <b>Throttle balance:</b> engine idling; it reads each cylinder's intake pressure for a minute, tap again to stop. <b>ABS fault codes:</b> ignition on; the ABS uses an older link that your scanner may not reach.</p>
+    <div id="moreOut" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
     <h2>Tyre pressures</h2>
     <p class="note">Listens on messages 600 to 6FF, where TigerTool hears the tyre sensors. Listening only, nothing is sent. The sensors sleep after about 7 minutes parked and wake once the wheels turn, so try it while riding or just after.</p>
     <div class="row" style="margin-top:10px"><button id="tpmsBtn" disabled>Listen for tyre pressures</button></div>
@@ -356,10 +364,12 @@ const ADDR_LIST = [
     ['?', '', 'Cruise control buttons'],
     ['?', '', 'Kill switch and start button (single tests now in the list)'],
     ['?', '', 'Fog light button press (only the lights-on state in 501)'],
-    ['600-6FF', '', 'Tyre pressures, where TigerTool hears them; not seen through your plug yet'],
+    ['600-6FF', '', 'Tyre pressures, where TigerTool hears them; not seen through your plug yet. On keyless bikes like yours the chassis computer holds the tyre system'],
   ]],
   ['Diagnostics, and never sent by this page', [
     ['18DB33F1', '29-bit', 'Standard OBD questions to every engine computer (Diag tab, read only)'],
+    ['DAD5F1', '29-bit', 'Engine computer as TigerTool addresses it; the throttle balance check tries it first'],
+    ['K-line 43', 'older link', 'ABS unit (read codes 13 40 FF only; clearing and bleeding are never sent)'],
     ['18DAC1F1', '29-bit', 'Dash diagnostics in TigerTool\'s notes; this page does not use it'],
     ['591', 'never sent', 'Immobiliser, engine computer side'],
     ['603', 'never sent', 'Immobiliser, key reader side'],
@@ -589,12 +599,50 @@ class Elm {
   // pending codes (07), VIN (09 02), calibration ID (09 04), computer name (09 0A). Asked to everyone (18DB33F1).
   async obdAsk(bytes) {
     const k = bytes.map(b => hex(b)).join('');
-    if (!['0101', '03', '07', '0902', '0904', '090A'].includes(k) || !this.inDiag) throw new Error('Only read-only questions are allowed here');
+    const okQ = ['0101', '03', '07', '0902', '0904', '090A'].includes(k) || /^01[0-9A-F]{2}$/.test(k) || /^02[0-9A-F]{2}00$/.test(k); // mode 01 live values, mode 02 freeze frame 0
+    if (!okQ || !this.inDiag) throw new Error('Only read-only questions are allowed here');
     await this.cmd('ATSHDB33F1');
     try {
       const lines = (await this.cmd(k, 6000)).filter(l => l.replace(/\s/g, '').toUpperCase().startsWith('18DAF1' + hex(this.ecu ?? 0xD6)));
       return udsReply(lines, bytes[0]);
     } finally { await this.cmd('ATSHDA' + hex(this.ecu ?? 0xD6) + 'F1'); }
+  }
+  // Throttle balance, the way TigerTool asks it: 29-bit, the scanner's auto-formatting off, so the length byte is
+  // written by hand ("03 22 01 03"). Read items only: 0133 status, then 0103 / 0117 / 0131 for cylinders 1, 2 and 3.
+  async tbOpen() {
+    await this.clearFilters();
+    for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18']) await this.cmd(c);
+    const tried = [];
+    for (const [hdr, name] of [['DAD5F1', 'D5'], ['DA' + hex(this.ecu ?? 0xD6) + 'F1', hex(this.ecu ?? 0xD6)], ['DB33F1', 'everyone (DB33F1)']]) {
+      if (tried.includes(hdr)) continue; tried.push(hdr);
+      await this.cmd('ATSH' + hdr);
+      const r = await this.tbAsk(0x0133);
+      this.tbTrace = (this.tbTrace || []).concat(`asked ${name}: ${r.raw}`);
+      if (r.r) { this.tbHdr = name; return name; }
+    }
+    return null;
+  }
+  async tbAsk(did) {
+    const q = '0322' + hex(did, 4);
+    if (!['03220133', '03220103', '03220117', '03220131'].includes(q)) throw new Error('Only read-only questions are allowed here');
+    let lines = []; try { lines = await this.cmd(q, 3000); } catch (e) { return {r: null, raw: errText(e)}; }
+    const r = udsReply(lines, 0x22);
+    return {r: r && (r.data ? (r.data[0] === (did >> 8) && r.data[1] === (did & 255) ? r : null) : r.neg != null ? r : null), raw: lines.join(' | ') || '(no reply)'};
+  }
+  async tbClose() { for (const c of ['ATCFC0', 'ATCAF0', 'ATSP6', 'ATH1', 'ATS1']) { try { await this.cmd(c); } catch (e) {} } }
+  // ABS fault codes, the way TigerTool asks: the older K-line link (ISO 9141), wake-up address 43, read codes 13 40 FF.
+  // Only that one question can go out. Clearing (14) and bleeding (A1) are never sent from here.
+  async absCodes() {
+    const trace = [];
+    try {
+      await this.clearFilters();
+      for (const c of ['ATH0', 'ATSP3', 'ATSH686AF1', 'ATIIA43', 'ATST7F']) { const l = await this.cmd(c); trace.push(c + ': ' + (l.join(' ') || 'OK')); }
+      const q = '1340FF';
+      let lines = []; try { lines = await this.cmd(q, 15000); } catch (e) { lines = [errText(e)]; }
+      trace.push(q + ': ' + (lines.join(' | ') || '(no reply)'));
+      const bytes = lines.filter(l => /^([0-9A-F]{2} ?)+$/i.test(l.trim())).flatMap(l => l.trim().split(/\s+/).map(x => parseInt(x, 16)));
+      return {bytes, lines, trace};
+    } finally { this.absTrace = trace; for (const c of ['ATIIA33', 'ATST32', 'ATSP6', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC0']) { try { await this.cmd(c); } catch (e) {} } }
   }
   async send(id, data, count = 1, gap = 100) {
     if (PROTECTED.has(id)) throw new Error('That ID is blocked');
@@ -719,6 +767,8 @@ class DemoTransport {
     else if (c === '0101') msg = [0x41, 0x01, 0x82, 0x07, 0x65, 0x00];
     else if (c === '03') msg = [0x43, 0x02, 0x01, 0x23, 0x05, 0x62];
     else if (c === '07') msg = [0x47, 0x00];
+    else if (/^02[0-9A-F]{2}00$/.test(c)) { const pid = q[1]; const v = {0x02: [0x00, 0x00]}[pid]; msg = v ? [0x42, pid, 0x00, ...v] : [0x7F, 0x02, 0x12]; }
+    else if (/^01[0-9A-F]{2}$/.test(c)) { const pid = q[1]; const v = {0x03: [0x02, 0x00], 0x13: [0x01], 0x14: [Math.round(20 + Math.random() * 150), 0x82], 0x06: [0x82], 0x07: [0x7E], 0x04: [0x2A], 0x05: [128]}[pid]; msg = v ? [0x41, pid, ...v] : [0x7F, 0x01, 0x12]; }
     const frames = [];
     if (msg.length <= 7) frames.push([msg.length, ...msg]);
     else {
@@ -744,7 +794,9 @@ class DemoTransport {
     if (c.startsWith('ATSP')) { this.sp = c.slice(4); return this.out('OK\r\r>'); }
     if (c.startsWith('ATSH')) { this.sh = c.slice(4); return this.out('OK\r\r>'); }
     if (this.sp === '7' && this.sh === 'DAD6F1' && /^(22|19)[0-9A-F]{4}$/.test(c)) return this.out(this.cra == null && !this.cm && this.udsOn ? this.uds(c) : 'NO DATA\r\r>'); // a watch filter hides the reply; Kevin's bike doesn't answer these at all (udsOn off)
-    if (this.sp === '7' && this.sh === 'DB33F1' && ['0902', '0904', '090A', '0101', '03', '07'].includes(c)) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>');
+    if (this.sp === '7' && this.sh === 'DAD6F1' && !this.caf && /^0322(0133|0103|0117|0131)$/.test(c)) { const did = c.slice(4), v = {'0133': 0x8000, '0103': 940 + Math.round(Math.random() * 8), '0117': 948 + Math.round(Math.random() * 8), '0131': 935 + Math.round(Math.random() * 8)}[did]; return this.out(this.cra == null && !this.cm ? `18 DA F1 D6 05 62 ${did.slice(0, 2)} ${did.slice(2)} ${hex(v >> 8)} ${hex(v & 255)}\r\r>` : 'NO DATA\r\r>'); }
+    if (this.sp === '3' && c === '1340FF') return setTimeout(() => this.out('53 00\r\r>'), 400);
+    if (this.sp === '7' && this.sh === 'DB33F1' && (['0902', '0904', '090A', '0101', '03', '07'].includes(c) || /^02[0-9A-F]{2}00$/.test(c) || (/^01(03|13|14|06|07|04|05)$/.test(c) && this.caf))) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>');
     if (c === 'ATMA') {
       let sent = 0; const unfiltered = this.cra == null && this.cm === 0;
       this.mon = setInterval(() => {
@@ -891,7 +943,7 @@ function render() {
 setInterval(render, 250);
 
 function enable(on) {
-  for (const id of ['startBtn', 'obdBtn', 'diagBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
+  for (const id of ['startBtn', 'obdBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'absBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
   $('sendBtn').disabled = !on;
   $('connectBtn').textContent = S.tr ? 'Disconnect' : 'Connect';
 }
@@ -1250,6 +1302,108 @@ $('diagBtn').onclick = async () => {
     $('diagBtn').disabled = !S.elm;
   }
 };
+// ---- More checks: each one opens, asks its read questions, and puts the scanner back ----
+const MORE = {busy: false, tbStop: false};
+function moreShow(title, rows, note) {
+  $('moreOut').innerHTML = `<p class="note"><b>${esc(title)}</b></p>` + (rows.length ? '<table><tbody>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
+}
+function moreButtons(on) { for (const id of ['ffBtn', 'o2Btn', 'absBtn', 'diagBtn']) $(id).disabled = !on || !S.elm; $('tbBtn').disabled = !S.elm || (!on && !MORE.tb); }
+async function moreRun(name, fn) {
+  if (!S.elm || MORE.busy) return;
+  await stopAll(); MORE.busy = true; moreButtons(false);
+  logLine(`# CHECK START: ${name} (read only)`);
+  try { await fn(S.elm); } catch (e) { moreShow(name, [], 'Problem: ' + errText(e)); logLine(`# CHECK problem: ${errText(e)}`); }
+  finally { logLine(`# CHECK END: ${name}`); MORE.busy = false; moreButtons(true); }
+}
+const pidVal = {
+  0x04: ['Engine load', d => (d[0] * 100 / 255).toFixed(0) + ' %'],
+  0x05: ['Coolant', d => Math.round(uTemp(d[0] - 40)) + ' ' + uTempName()],
+  0x06: ['Short-term fuel trim', d => ((d[0] - 128) * 100 / 128).toFixed(1) + ' %'],
+  0x07: ['Long-term fuel trim', d => ((d[0] - 128) * 100 / 128).toFixed(1) + ' %'],
+  0x0B: ['Intake pressure', d => d[0] + ' kPa'],
+  0x0C: ['Engine speed', d => Math.round((d[0] * 256 + d[1]) / 4) + ' rpm'],
+  0x0D: ['Road speed', d => Math.round(uSpeed(d[0])) + ' ' + uSpeedName()],
+  0x0F: ['Intake air', d => Math.round(uTemp(d[0] - 40)) + ' ' + uTempName()],
+  0x11: ['Throttle valve', d => (d[0] * 100 / 255).toFixed(0) + ' %'],
+  0x42: ['Engine computer volts', d => ((d[0] * 256 + d[1]) / 1000).toFixed(1) + ' V'],
+};
+const fuelSys = {1: 'warming up (open loop)', 2: 'using the oxygen sensor (closed loop)', 4: 'open loop: hard acceleration or slowing', 8: 'open loop: a fault', 16: 'closed loop, with a sensor fault'};
+$('ffBtn').onclick = () => moreRun('Freeze frame', async elm => {
+  moreShow('Freeze frame', [], 'Asking the engine computer…');
+  await elm.diagOpen();
+  try {
+    const rows = [], ask = async pid => { let r = null; try { r = await elm.obdAsk([0x02, pid, 0x00]); } catch (e) {} logLine(`# CHECK 02 ${hex(pid)} 00: ${r && r.data ? r.data.map(x => hex(x)).join(' ') : r && r.neg != null ? 'refused (' + hex(r.neg) + ')' : 'no answer'}`); return r && r.data && r.data[0] === pid ? r.data.slice(2) : null; };
+    const code = await ask(0x02);
+    if (!code) { moreShow('Freeze frame', [], 'The engine computer didn\'t answer the freeze frame question. Check the ignition is on.'); return; }
+    if (!code[0] && !code[1]) { moreShow('Freeze frame', [['Saved readings', 'None']], 'No freeze frame is saved, which fits having no stored fault codes.'); return; }
+    rows.push(['Fault code that saved it', obdCode(code[0], code[1])]);
+    for (const pid of [0x0C, 0x0D, 0x05, 0x0F, 0x04, 0x11, 0x0B, 0x06, 0x07, 0x42]) { const d = await ask(pid); if (d && d.length) rows.push([pidVal[pid][0], pidVal[pid][1](d)]); }
+    moreShow('Freeze frame', rows, 'These are the readings from the moment the code was stored, not live.');
+  } finally { await elm.diagClose(); }
+});
+$('o2Btn').onclick = () => moreRun('Oxygen sensor', async elm => {
+  moreShow('Oxygen sensor', [], 'Asking the engine computer…');
+  await elm.diagOpen();
+  try {
+    const rows = [], ask = async pid => { let r = null; try { r = await elm.obdAsk([0x01, pid]); } catch (e) {} logLine(`# CHECK 01 ${hex(pid)}: ${r && r.data ? r.data.map(x => hex(x)).join(' ') : r && r.neg != null ? 'refused (' + hex(r.neg) + ')' : 'no answer'}`); return r && r.data && r.data[0] === pid ? r.data.slice(1) : null; };
+    const fs = await ask(0x03); if (fs) rows.push(['Fuel system', fuelSys[fs[0]] || 'code ' + hex(fs[0])]);
+    const have = await ask(0x13); if (have) rows.push(['Oxygen sensors fitted', [0, 1, 2, 3].filter(i => have[0] & (1 << i)).map(i => 'sensor ' + (i + 1)).join(', ') || 'none reported']);
+    for (const [pid, n] of [[0x14, 1], [0x15, 2]]) {
+      if (have && !(have[0] & (1 << (n - 1)))) continue;
+      const d = await ask(pid);
+      if (d && d.length >= 2) rows.push([`Sensor ${n}`, `${(d[0] / 200).toFixed(2)} V` + (d[1] === 0xFF ? ', not used for trim' : `, trim ${((d[1] - 128) * 100 / 128).toFixed(1)} %`)]);
+    }
+    for (const pid of [0x06, 0x07, 0x04, 0x05]) { const d = await ask(pid); if (d && d.length) rows.push([pidVal[pid][0], pidVal[pid][1](d)]); }
+    moreShow('Oxygen sensor', rows, rows.length ? 'At a warm idle the sensor voltage should swing between about 0.1 and 0.9 V; tap again to see it move.' : 'No answer. Check the ignition is on and the engine is running.');
+  } finally { await elm.diagClose(); }
+});
+$('tbBtn').onclick = async () => {
+  if (MORE.tb) { MORE.tbStop = true; $('tbBtn').textContent = 'Stopping…'; return; }
+  MORE.tb = true; MORE.tbStop = false;
+  await moreRun('Throttle balance', async elm => {
+    $('tbBtn').textContent = 'Stop throttle balance'; $('tbBtn').disabled = false;
+    moreShow('Throttle balance', [], 'Finding the engine computer…');
+    elm.tbTrace = [];
+    const who = await elm.tbOpen();
+    for (const t of elm.tbTrace) logLine('# CHECK balance ' + t);
+    try {
+      if (!who) { moreShow('Throttle balance', [], 'The engine computer didn\'t answer the throttle balance questions. Your bike may not offer them; the log has every reply.'); return; }
+      const v = r => r && r.data ? (r.data[2] << 8) | r.data[3] : null;
+      const t0 = Date.now();
+      while (!MORE.tbStop && Date.now() - t0 < 60000 && S.elm) {
+        const st = await elm.tbAsk(0x0133), c = [];
+        for (const did of [0x0103, 0x0117, 0x0131]) c.push(v((await elm.tbAsk(did)).r));
+        const sv = v(st.r), good = c.filter(x => x != null);
+        logLine(`# CHECK balance status ${sv == null ? '?' : hex(sv, 4)}; cylinders ${c.map(x => x == null ? '?' : x).join(' ')}`);
+        const rows = c.map((x, i) => [`Cylinder ${i + 1}`, x == null ? 'no answer' : String(x)]);
+        if (good.length === 3) rows.push(['Spread (highest minus lowest)', String(Math.max(...good) - Math.min(...good))]);
+        rows.push(['Status from the engine computer', sv == null ? 'no answer' : hex(sv, 4) + (sv === 0xFFFF ? ' (no pressure data yet)' : '')]);
+        moreShow(`Throttle balance (asking ${who})`, rows, `Raw pressure numbers; the closer the three are, the better the balance. Engine idling. Stops by itself after a minute (${Math.round((60000 - (Date.now() - t0)) / 1000)} s left).`);
+        await sleep(400);
+      }
+    } finally { await elm.tbClose(); MORE.tb = false; $('tbBtn').textContent = 'Throttle balance'; }
+  });
+  MORE.tb = false; $('tbBtn').textContent = 'Throttle balance'; moreButtons(true);
+};
+$('absBtn').onclick = () => moreRun('ABS fault codes', async elm => {
+  moreShow('ABS fault codes', [], 'Waking the ABS over the older link. This can take up to 15 seconds…');
+  const r = await elm.absCodes();
+  for (const t of elm.absTrace || []) logLine('# CHECK abs ' + t);
+  const b = r.bytes;
+  if (!b.length) {
+    const why = r.lines.join(' ');
+    moreShow('ABS fault codes', [['ABS unit', /UNABLE|BUS INIT|ERROR|NO DATA|did not answer/i.test(why) || !why ? 'No answer' : why]], 'The ABS didn\'t answer over the older link. Your scanner, or the plug on your bike, may not carry that link. The log has the reply.');
+    return;
+  }
+  if (b[0] === 0x7F) { moreShow('ABS fault codes', [['ABS unit', 'Answered, but refused the question (' + hex(b[2] ?? 0) + ')']], ''); return; }
+  if (b[0] === 0x53) {
+    const n = b[1] ?? 0, codes = [];
+    for (let i = 2; i + 1 < b.length && codes.length < n; i += 2) codes.push(obdCode(b[i], b[i + 1]));
+    moreShow('ABS fault codes', [['Stored ABS codes', n === 0 ? 'None' : codes.join(', ') || n + ' (list not readable)']], n ? 'Shown in the standard letter-and-number form; your ABS manual may list them differently. Nothing was cleared.' : '');
+    return;
+  }
+  moreShow('ABS fault codes', [['ABS reply', b.map(x => hex(x)).join(' ')]], 'The ABS answered in a form I haven\'t decoded yet. Save the log and send it to me.');
+});
 let tpmsTimer = null;
 function tpmsShow() {
   const out = $('tpmsOut'), listening = S.watchMode === 'tpms';
