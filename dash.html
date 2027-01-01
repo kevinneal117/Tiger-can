@@ -238,11 +238,12 @@ const put = (k, v) => { const now = performance.now(); sig[k] = {v, at: now, onA
 // Any source that hears bus frames (the Vgate now, a faster adapter later) feeds them through here.
 function decode(id, d) {
   switch (id) {
-    case 0x518: if (d.length >= 4) { put('rpm', le16(d, 0) / 4); put('kmh', le16(d, 2) / 10); } break; // rpm, speed as the dash shows it
+    case 0x518: if (d.length >= 4) { put('rpm', le16(d, 0) / 4); put('kmh', le16(d, 2) / 10); } if (d.length >= 7) put('stop', !(d[6] & 2)); // byte 6 bit 02: kill switch on RUN (Kevin's tests, 1 Jan 2027)
+      break; // rpm, speed as the dash shows it
     case 0x540: if (d.length >= 1) { const g = d[0] >> 4; put('gear', g >= 1 && g <= 6 ? g : 0); put('stand', !!(d[0] & 8)); } break; // bit 3: side stand down  // top 4 bits: gear, 0 = neutral
     case 0x501: if (d.length >= 5) { put('left', !!(d[1] & 4)); put('right', !!(d[1] & 8)); put('fog', !!(d[1] & 0x10)); put('grips', d[4] >> 5); if (d.length >= 6) put('seat', d[5]); } break; // byte 5: heated seat 00 off, 01 low, 02 high (Kevin's test, 1 Jan 2027)
     case 0x555: if (d.length >= 1) put('high', !!(d[0] & 1)); break;
-    case 0x570: if (d.length >= 2) { put('clutch', !!(d[1] & 8)); put('brake', !!(d[1] & 0x40)); put('stop', !!(d[1] & 0x10)); } break; // 0x10: kill switch on STOP (Kevin's test, 1 Jan 2027)
+    case 0x570: if (d.length >= 2) { put('clutch', !!(d[1] & 8)); put('brake', !!(d[1] & 0x40)); } break;
     case 0x500: if (d.length >= 8) { put('brake', !!(d[7] & 4)); put('damp', d[1]); } break; // byte 1: suspension damping setting (Kevin's test, 1 Jan 2027)
     case 0x550: if (d.length >= 3) put('range', le16(d, 1)); break;             // km to empty
     case 0x569: if (d.length >= 3) put('cruise', !!(d[2] & 0x80)); break;        // likely, not confirmed yet

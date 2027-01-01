@@ -109,6 +109,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
       <span class="lamp" id="l-neutral">Neutral</span>
       <span class="lamp" id="l-stand">Side stand</span>
       <span class="lamp" id="l-fuel">Fuel</span>
+      <span class="lamp" id="l-engine">Engine</span>
       <span class="lamp" id="l-kill">Kill switch STOP</span>
     </div>
     <p class="note">Gear, RPM and speed come from messages 518 and 540, decoded the way Tiger 800 and 900 owners found them. Check them against your own dash before you trust them on the Tiger 1200.</p>
@@ -344,8 +345,9 @@ const PROFILES = [
 // ---------- Known Triumph messages (found on Tiger 800/900; unconfirmed on Tiger 1200) ----------
 const le16 = (d, i) => (d[i] | (d[i + 1] << 8));
 const KNOWN = {
-  0x518: {name: 'Engine RPM and road speed', decode: d => d.length >= 4 ? {rpm: le16(d, 0) / 4, kmh: le16(d, 2) / 10} : null},
-  0x540: {name: 'Gear and dash lamps', decode: d => d.length >= 1 ? {gear: d[0] >> 4, fuel: !!(d[0] & 1), neutral: !!(d[0] & 2), kill: !(d[0] & 4), stand: !!(d[0] & 8)} : null},
+  // byte 6 bit 02: kill switch on RUN (F1 STOP, F3 RUN or running, F2 while cranking), Kevin's tests of 1 Jan 2027
+  0x518: {name: 'Engine RPM and road speed', decode: d => d.length >= 4 ? {rpm: le16(d, 0) / 4, kmh: le16(d, 2) / 10, ...(d.length >= 7 ? {kill: !(d[6] & 2)} : {})} : null},
+  0x540: {name: 'Gear and dash lamps', decode: d => d.length >= 1 ? {gear: d[0] >> 4, fuel: !!(d[0] & 1), neutral: !!(d[0] & 2), engine: !!(d[0] & 4), stand: !!(d[0] & 8)} : null},
   0x208: {name: 'ABS wheel sensors', decode: d => d.length >= 5 ? {front: le16(d, 0), rear: le16(d, 2), absStatus: d[4]} : null},
   // found in Kevin's guided test of 9 Dec 2026, engine off; both rounds agree
   // byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 08 home, 10 mode); byte 1: lamps (04 left, 08 right, 0C hazards, 10 fog lights on); byte 4 top bits: heated grips
@@ -375,8 +377,9 @@ const ADDR_LIST = [
     ['570', 'byte 1', '08 clutch pulled in, 40 either brake on'],
     ['209', 'bytes 3 and 5', 'Front brake pressure'],
     ['210', 'bytes 0-1 / 2-5', 'Front / rear brake pressure'],
-    ['570', 'byte 1, bit 10', 'Kill switch on STOP: 13 on STOP, 03 on RUN (Jan 1, two runs). Shown as STOP on the dash'],
-    ['540', 'byte 0, bit 04', 'Kill switch on RUN (0E on RUN, 0A on STOP), the bit once read as the engine lamp. 518 byte 6 (F1 / F3) and 550 byte 7 (11 / 22) follow it too'],
+    ['518', 'byte 6, bit 02', 'Kill switch on RUN: F1 on STOP, F3 on RUN and while the engine runs, F2 while cranking (Jan 1). Shown as STOP on the dash'],
+    ['540', 'byte 0, bit 04', 'Engine warning lamp: lit with the ignition on and the kill switch on RUN until the engine starts, off on STOP (Jan 1)'],
+    ['570', 'byte 1', 'Also moves with it: 13 on STOP, 03 on RUN engine off, 0B / 08 cranking, 10 running. 550 byte 7 is 11 on STOP, 22 on RUN'],
     ['540', 'byte 0, bit 08', 'Sidestand down (the Stand lamp on the dash). The switch itself is wired to the engine computer'],
     ['C7 E02C', 'read item', 'Indicator switch, likely: 01 at rest, dips for a moment when pushed (Jan 1)'],
   ]],
@@ -422,7 +425,7 @@ const ADDR_LIST = [
     ['274-277', 'all bytes', 'Motion sensor (lean and acceleration), noisy'],
   ]],
   ['Not found yet', [
-    ['?', '', 'Cruise Set and Reset buttons: nothing in 500 to 57F with the engine off (Jan 1). Retry with the engine running'],
+    ['?', '', 'Cruise Set and Reset buttons: the cruise lamp lights with the kill switch on RUN, engine off (Kevin). 570 byte 5 went 00 to 01 at the first Set press and stayed, likely the cruise lamp; a rerun with the kill switch on RUN will confirm'],
     ['?', '', 'Start button, horn switch (the horn output is C7 E021)'],
     ['?', '', 'Preload motor and its calibration sweep (the Ride watch catches it at switch-on)'],
     ['?', '', 'Cooling fan (needs the engine idling), odometer'],
@@ -475,7 +478,7 @@ function describe(id, data) {
   const k = KNOWN[id]; if (!k) return '';
   const v = k.decode(data); if (!v) return k.name;
   if (id === 0x518) return `${Math.round(v.rpm)} rpm, ${uSpeed(v.kmh).toFixed(1)} ${uSpeedName()}`;
-  if (id === 0x540) return `gear ${v.gear === 0 ? 'N' : v.gear}${v.neutral ? ', neutral' : ''}${v.stand ? ', stand down' : ''}${v.fuel ? ', fuel' : ''}${v.kill ? ', kill switch on STOP' : ''}`;
+  if (id === 0x540) return `gear ${v.gear === 0 ? 'N' : v.gear}${v.neutral ? ', neutral' : ''}${v.stand ? ', stand down' : ''}${v.fuel ? ', fuel' : ''}${v.engine ? ', engine lamp' : ''}`;
   if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
   if (id === 0x501) { const b = {1: 'joystick up', 2: 'joystick down', 4: 'joystick pressed', 8: 'home button', 0x10: 'mode button'}[v.btn]; return [v.left && v.right ? 'hazards on' : v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off', v.fog ? 'fog lights on' : '', b, v.grips ? 'heated grips ' + v.grips : ''].filter(Boolean).join(', '); }
   if (id === 0x500) return `damping ${v.damp}${{1: ' (comfort)', 5: ' (normal)', 9: ' (sport)'}[v.damp] || ''}, ` + (v.brake ? 'brake lights on' : 'brake lights off');
@@ -872,8 +875,8 @@ class DemoTransport {
     if (Math.random() < 0.02) this.btn = this.btn ? 0 : 0x10;
     const r = Math.round(rpm * 4), k = Math.round(kmh * 10), cnt = Math.floor(t * 20) & 0xff;
     return [
-      [0x518, [r & 255, r >> 8, k & 255, k >> 8, 0, 0]],
-      [0x540, [(gear << 4) | 4 | (t % 20 < 2 ? 8 : 0), 0, 0, 0, 0, 0, 0, 0]],
+      [0x518, [r & 255, r >> 8, k & 255, k >> 8, 0, 0, 0xF3, 0x3F]],
+      [0x540, [(gear << 4) | (t % 20 < 2 ? 8 : 0), 0, 0, 0, 0, 0, 0, 0]],
       [0x208, [k & 255, (k >> 8) + 21, (k + 9) & 255, (k >> 8) + 21, 0x0F, 0x04, cnt, 0x1A]],
       [0x2D0, [this.btn, 0, 0, 0]],
       [0x110, [cnt, 0x40, 0x12, 0, 0, 0, 0, 0]],
@@ -1117,7 +1120,7 @@ function render() {
     if (v.gear != null) $('gear').textContent = v.gear === 0 ? 'N' : v.gear;
     if (v.rpm != null) { $('rpm').textContent = Math.round(v.rpm).toLocaleString(); $('rpmbar').style.width = Math.min(100, v.rpm / 100) + '%'; }
     if (v.kmh != null) { $('spd').textContent = Math.round(uSpeed(v.kmh)); $('kmh').textContent = Math.round(UNITS.imp ? v.kmh : v.kmh * 0.621371); }
-    for (const [k, cls] of [['neutral', ''], ['stand', 'amb'], ['fuel', 'amb'], ['kill', 'red']]) if (v[k] != null) $('l-' + k).className = 'lamp' + (v[k] ? ' lit ' + cls : '');
+    for (const [k, cls] of [['neutral', ''], ['stand', 'amb'], ['fuel', 'amb'], ['engine', 'red'], ['kill', 'red']]) if (v[k] != null) $('l-' + k).className = 'lamp' + (v[k] ? ' lit ' + cls : '');
     const now = performance.now(), only = $('onlyChanged').checked;
     let list = [...S.ids.values()].sort((a, b) => a.id - b.id);
     if (only && S.base) list = list.filter(e => { const b = S.base.get(e.id); return !b || e.data.some((x, i) => x !== b[i]); });
@@ -1316,7 +1319,7 @@ const ONE_ONLY_STEPS = [
   {name: 'Kill switch', kind: 'once', watch: 'fogcap', steps: [['STOP', 'Move the kill switch to STOP'], ['RUN', 'Move the kill switch back to RUN'], ['STOP', 'Move the kill switch to STOP again'], ['RUN', 'Move it back to RUN again']].map(([pos, go], k) => ({name: `Kill ${pos} ${k < 2 ? 1 : 2}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
   // Kevin, 1 Jan 2027: cruise has two buttons, Set and Reset. One button per test, pressed twice with a quiet gap, watching 500-57F without a break
-  ...[['Set', 'SET'], ['Reset', 'RESET']].map(([b, lab]) => ({name: `Cruise ${b} button`, kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Cruise ${b} press ${n}`, kind: 'once', go: `Press the cruise ${lab} button once and let go`, end: 'Hands off'}))})),
+  ...[['Set', 'SET'], ['Reset', 'RESET']].map(([b, lab]) => ({name: `Cruise ${b} button`, kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Cruise ${b} press ${n}`, kind: 'once', go: `Kill switch on RUN. Press the cruise ${lab} button once and let go`, end: 'Hands off'}))})),
   // Kevin, 1 Jan 2027: grips have off, low, medium and high; one level per step, 501 byte 4 logged after each
   // the dash shows the seat heat symbol, so the seat level should be broadcast like the grips; the chassis computer's blocks showed nothing (1 Jan 2027)
   // the cancel press is a left switch cube button, so watch the bike messages (567 is the cube); left indicator on, then cancel, twice
@@ -1798,8 +1801,8 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
   ['gripslevels', 'Heated grips levels', '', '', 0, 1, 'bus', '', [], 'Heated grips levels'],
   ['calib', 'Suspension calibration (engine start)', '', '', 0, 0, 'calib', '', []],
-  ['cruiseset', 'Cruise Set (engine running)', '', '', 0, 0, 'bus', '', [], 'Cruise Set button'],
-  ['cruisereset', 'Cruise Reset (engine running)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
+  ['cruiseset', 'Cruise Set (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Cruise Set button'],
+  ['cruisereset', 'Cruise Reset (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
   ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
@@ -1818,7 +1821,7 @@ function fillTestLists() {
   $('testAct').innerHTML = '<optgroup label="To find">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>' + (all ? '<optgroup label="Already found">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>' : '');
   const one = [...RIDING_STEPS, ...STOPPED_STEPS, ...ONE_ONLY_STEPS].filter(st => all || ONE_TO_FIND.includes(st.name));
   const eng = st => /^Cruise (Set|Reset) button$/.test(st.name); // silent with the engine off (1 Jan 2027 logs)
-  $('gOne').innerHTML = [['Stopped, on the stand', one.filter(st => !st.ride && !eng(st))], ['Engine running, on the stand', one.filter(eng)], ['Needs the bike moving', one.filter(st => st.ride)]].filter(([, l]) => l.length).map(([g, list]) => `<optgroup label="${g}">` + list.map(st => `<option value="${esc(st.name)}">${esc(st.name)}${st.ride ? ' (riding only)' : ''}</option>`).join('') + '</optgroup>').join('');
+  $('gOne').innerHTML = [['Stopped, on the stand', one.filter(st => !st.ride && !eng(st))], ['Kill switch on RUN, on the stand', one.filter(eng)], ['Needs the bike moving', one.filter(st => st.ride)]].filter(([, l]) => l.length).map(([g, list]) => `<optgroup label="${g}">` + list.map(st => `<option value="${esc(st.name)}">${esc(st.name)}${st.ride ? ' (riding only)' : ''}</option>`).join('') + '</optgroup>').join('');
   if ([...$('testAct').options].some(o => o.value === keep[0])) $('testAct').value = keep[0];
   if ([...$('gOne').options].some(o => o.value === keep[1])) $('gOne').value = keep[1];
   $('gFull').style.display = all ? '' : 'none';
