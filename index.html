@@ -434,7 +434,8 @@ const ADDR_LIST = [
     ['540', 'byte 0, bit 01', 'Low fuel lamp (Tiger 800 finding)'],
     ['540', 'byte 5', 'Counter that climbs even at a stop, maybe fuel used'],
     ['569', 'byte 5, bit 04', 'Set while the windscreen moves (1A to 1E during the screen step)'],
-    ['C7 E300', 'bytes 32-33', 'About 425 with the engine off, 875 while it runs (Jan 1). Meaning unknown'],
+    ['C7 E300 / E3FF', 'bytes 26-27 and 34-35', 'Rear preload motor running, likely: bytes 26-27 go from 0 to 450-980 and bytes 34-35 from about 440 to 1200-2100 while it runs, back within a few seconds (both Jan 1 starts after Off-road to Road). Rear ride height fell about 7% during the first run'],
+    ['C7 E300', 'bytes 32-33 / 110-111', 'About 425 / 0 with the engine off, 850 / 650-700 while it runs (Jan 1). Meaning unknown'],
     ['569', 'byte 0', 'Moves on its own: FF in the morning, 0C-0D in the afternoon, 50-87 on December rides (Jan 1). Meaning unknown'],
     ['570', 'byte 2 / 4', 'Two values that move like temperatures'],
     ['550', 'byte 0', 'Engine temperature bars, likely: 00 cold, up to 09-0A on the highway'],
@@ -447,7 +448,7 @@ const ADDR_LIST = [
   ['Not found yet', [
     ['?', '', 'Cruise Set and Reset button presses themselves: not on the bus (likely wired to the engine computer). Their effect shows: 530 byte 6 bit 02 and 569 byte 2 bit 7 come back on when Reset resumes (Jan 1 ride)'],
     ['?', '', 'Horn switch (the horn output is C7 E021)'],
-    ['?', '', 'Preload motor and its calibration sweep (the Ride watch catches it at switch-on)'],
+    ['?', '', 'Preload motor direction (up or down) and the full calibration sweep'],
     ['?', '', 'Cooling fan (needs the engine idling), odometer'],
     ['?', '', 'Fog light button press (only the lights-on state in 501)'],
     ['?', '', 'Traction control acting: not seen (550 byte 6 reads 02 in Off-road)'],
