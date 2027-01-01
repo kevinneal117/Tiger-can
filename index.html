@@ -410,7 +410,7 @@ const ADDR_LIST = [
     ['530', 'bytes 6-7', 'Twist grip, the rider\'s hand: bytes 6-7 low byte first, shifted right 5 (0 at idle and under cruise). Cruise bits sit below it'],
     ['274', 'bytes 0-1', 'Lean angle: low byte first, minus 32768, times 180/32768 = degrees, left is minus. Reads 0 until the bike has moved after switch-on'],
     ['276', 'bytes 0-1 / 2-3 / 4-5', 'Accelerometer forward / sideways / up, low byte first minus 2048, about 387 per g'],
-    ['504', 'bytes 0-5', 'Tyre sensors: front pressure, front temperature, rear pressure, rear temperature, front status, rear status (42 no signal, 02 OK). Pressure likely 0.2 psi per count (about 36-40 psi, matching the dash); temperature probably raw minus 50 = °C, not checked (the dash shows no tyre temperature)'],
+    ['504', 'bytes 0-5', 'Tyre sensors: front pressure, front temperature, rear pressure, rear temperature, front status, rear status (42 no signal, 02 OK). Pressure 0.2 psi per count (35-37 psi on the Jan 1 ride, in the dash\'s 35-40 range); temperature raw minus 50 = °C (21-22 °C at the first wake on a 70 °F day, Jan 1)'],
     ['530', 'byte 6, bits 01 / 02', 'Cruise on (the dash lamp, lit by the first Set press with the kill switch on RUN) / cruise set (Jan 1; the Dec 9 ride shows 0B while cruising, 09 after). Shown on the dash'],
     ['569', 'byte 2, top bit', 'Cruise control engaged (seen on steady highway stretches; matches 530 byte 6 bit 02)'],
     ['500', 'byte 1', 'Suspension damping setting, 1 to 9: 1 comfort, 5 normal, 9 sport (Jan 1). Shown on the dash'],
@@ -442,7 +442,7 @@ const ADDR_LIST = [
     ['567', 'byte 3 (95 to 96)', 'Changed once during a right turn'],
   ]],
   ['Not found yet', [
-    ['?', '', 'Cruise Set and Reset button presses themselves: only the cruise on / set state shows, in 530 byte 6. Reset changed nothing parked with the cruise lamp on (Jan 1); try on a ride'],
+    ['?', '', 'Cruise Set and Reset button presses themselves: not on the bus (likely wired to the engine computer). Their effect shows: 530 byte 6 bit 02 and 569 byte 2 bit 7 come back on when Reset resumes (Jan 1 ride)'],
     ['?', '', 'Horn switch (the horn output is C7 E021)'],
     ['?', '', 'Preload motor and its calibration sweep (the Ride watch catches it at switch-on)'],
     ['?', '', 'Cooling fan (needs the engine idling), odometer'],
@@ -505,7 +505,7 @@ function describe(id, data) {
   if (id === 0x550) return `range ${v.range} km, fuel ${v.fuelBars} bars, battery ${v.volts.toFixed(1)} V`;
   if (id === 0x530) return `twist grip ${v.grip}${v.cruiseSet ? ', cruise set' : v.cruiseOn ? ', cruise on' : ''}`;
   if (id === 0x210) return `brake pressure front ${v.front}, rear ${v.rear}`;
-  if (id === 0x504) return v.fs === 0x42 && v.rs === 0x42 ? 'tyre sensors asleep' : `tyres: front ${(v.fp * 0.2).toFixed(1)} psi, rear ${(v.rp * 0.2).toFixed(1)} psi (likely scale); temperatures about ${v.ft - 50} / ${v.rt - 50} °C (raw minus 50, not checked)`;
+  if (id === 0x504) return v.fs === 0x42 && v.rs === 0x42 ? 'tyre sensors asleep' : `tyres: front ${(v.fp * 0.2).toFixed(1)} psi, rear ${(v.rp * 0.2).toFixed(1)} psi (likely scale); temperatures ${v.ft - 50} / ${v.rt - 50} °C`;
   if (id === 0x555) return v.high ? 'high beam on' : 'high beam off';
   if (id === 0x567) return Object.entries({press: 'joystick pressed', left: 'joystick left', right: 'joystick right', home: 'home button', up: 'joystick up', down: 'joystick down', highSw: 'high beam switch held', mode: 'mode button'}).filter(([k]) => v[k]).map(([, t]) => t).join(', ') || 'nothing pressed';
   return k.name;
@@ -1842,7 +1842,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['gripslevels', 'Heated grips levels', '', '', 0, 1, 'bus', '', [], 'Heated grips levels'],
   ['calib', 'Suspension calibration (engine start)', '', '', 0, 0, 'calib', '', []],
   ['cruiseset', 'Cruise Set (kill switch on RUN)', '', '', 0, 1, 'bus', '', [], 'Cruise Set button'],
-  ['cruisereset', 'Cruise Reset (on a ride)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset on a ride'],
+  ['cruisereset', 'Cruise Reset (on a ride)', '', '', 0, 1, 'bus', '', [], 'Cruise Reset on a ride'],
   ['cruiseresetpark', 'Cruise Reset (parked)', '', '', 0, 1, 'bus', '', [], 'Cruise Reset button'],
   ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
@@ -1868,7 +1868,7 @@ function fillTestLists() {
   $('gFull').style.display = all ? '' : 'none';
 }
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
-const ONE_TO_FIND = ['Cruise Reset on a ride'];
+const ONE_TO_FIND = [];
 $('showKnown').onchange = fillTestLists;
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
