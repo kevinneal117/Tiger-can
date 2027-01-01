@@ -1697,7 +1697,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['kill', 'Kill switch (also shows the fuel pump priming)', 'Move the kill switch to STOP', 'Move it back to RUN', 8, 0, '', 'Kill switch on RUN, then keep still', [0xE001, 0xE020]],
   ['squat', 'Push the back down (ride height)', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 0, 'analog'],
   ['sit', 'Sit on the bike (ride height)', 'Sit on the bike and stay still', 'Get off the bike', 12, 0, 'analog'],
-  ['damping', 'Suspension damping (9 steps, comfort to sport; nothing moved in the chassis number blocks on Jan 1, try Damping mode in Test one thing)', 'On the dash, move the suspension damping one step either way', 'Change it back to where it was', 20, 0, 'analog'],
+  ['damping', 'Suspension damping (9 steps; E403 byte 4 blinked 07 after one step on Jan 1, this checks it)', 'On the dash, move the suspension damping one step either way', 'Change it back to where it was', 20, 0, 'e4', '', [], 15],
   ['cancel', 'Indicator cancel button', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
   ['seat', 'Heated seat button (watches every chassis range, since the seat is not in the on/off block)', 'Press the heated seat button once, so the seat heat symbol comes on', 'Press it until the seat heat is off again', 15, 0, 'wide', 'Check the seat heat is off, then keep still'],
   ['screenup', 'Windscreen up (button and motor)', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 0, '', 'Lower the screen all the way first, then keep still', [0xE009]],
@@ -1728,7 +1728,7 @@ $('rideWatchBtn').onclick = () => { if (IW.on) { IW.stop = true; return; } watch
 $('testBtn').onclick = () => {
   if (IW.on) { IW.stop = true; return; }
   const a = TEST_ACTS.find(x => x[0] === $('testAct').value); if (!a) return;
-  watchRun({to: 'C7', fast: !a[6], dids: a[6] === 'wide' ? WIDE_DIDS : a[6] === 'analog' ? ANALOG_DIDS : null, name: a[1], expect: a[8] || [], steps: [['still', a[7] ? a[7] + ' (the test starts in 15 s)' : 'Stay still, don\'t touch anything', a[7] ? 15 : 10], ['now', 'NOW: ' + a[2] + (/hold/i.test(a[2]) ? ' (keep holding)' : ''), a[4]], ['after', a[3], 6]]});
+  watchRun({to: 'C7', fast: !a[6], dids: a[6] === 'wide' ? WIDE_DIDS : a[6] === 'analog' ? ANALOG_DIDS : a[6] === 'e4' ? [0xE403, 0xE402, 0xE401] : null, name: a[1], expect: a[8] || [], steps: [['still', a[7] ? a[7] + ' (the test starts in 15 s)' : 'Stay still, don\'t touch anything', a[7] ? 15 : 10], ['now', 'NOW: ' + a[2] + (/hold/i.test(a[2]) ? ' (keep holding)' : ''), a[4]], ['after', a[3], a[9] || 6]]});
 };
 // names found so far for the chassis computer's live items (Kevin's tests, Jan 1)
 const ITEM_NAMES = {C7: {0xE000: 'all 52 on/off states', 0xE008: 'windscreen motor down, likely (on 4 s while the screen lowered)', 0xE009: 'windscreen motor up, likely (on 4 s while the screen rose; also blips on at the end of the down run)', 0xE00A: 'left indicator lamp (flashes)', 0xE00B: 'left indicator lamp (flashes)', 0xE00E: 'right indicator lamp, likely (flashes)', 0xE00F: 'right indicator lamp, likely (flashes)', 0xE02C: 'indicator switch, likely (01 at rest, 00 for a moment when pushed)', 0xE001: 'fuel pump, likely (2 s on when the kill switch goes to RUN)', 0xE020: 'fuel pump, likely (2 s on when the kill switch goes to RUN)', 0xE021: 'horn', 0xE02B: 'toggles by itself, not yet known'}};
