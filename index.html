@@ -204,10 +204,11 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <div id="moreOut" style="margin-top:10px"></div>
   </div>
   <div class="card">
-    <h2>Engine computer item scan</h2>
-    <p class="note">Asks the engine computer for each of Triumph's own read items in turn and lists every one that answers, with its raw bytes. Read questions only, one at a time; nothing is changed. Ignition on, engine off or idling. 01xx and 02xx take about two minutes.</p>
+    <h2>Item scan</h2>
+    <p class="note">Asks the engine computer, or the computer at C7 that Find the bike's computers turned up, for each of Triumph's own read items in turn and lists every one that answers, with its raw bytes. Read questions only, one at a time; nothing is changed. Ignition on, engine off or idling. 01xx and 02xx take about two minutes.</p>
     <div class="row" style="margin-top:10px">
       <select id="scanRange" aria-label="Which items"><option value="0102">01xx and 02xx (engine readings)</option><option value="F1">F1xx (identity items)</option><option value="00">00xx (older style items)</option><option value="all">All of these</option></select>
+      <select id="scanWho" aria-label="Which computer"><option value="ecu">Engine computer</option><option value="C7">Computer at C7 (found Jan 1)</option></select>
     </div>
     <div class="row" style="margin-top:8px"><button id="scanBtn" disabled>Start the scan</button></div>
     <div id="scanOut" style="margin-top:10px"></div>
@@ -686,6 +687,7 @@ class Elm {
     const svc = /^0322[0-9A-F]{4}$/.test(q) ? 0x22 : (q === '03190108' || q === '03190208') ? 0x19 : null;
     if (svc == null) throw new Error('Only read questions are allowed here');
     let lines = []; try { lines = await this.cmd(q, 3000); } catch (e) { return {raw: errText(e)}; }
+    if (lines.some(l => /CAN ERROR/i.test(l))) { await sleep(400); try { lines = await this.cmd(q, 3000); } catch (e) { return {raw: errText(e)}; } } // seen once on the first CAN question after the ABS's K-line check
     const raw = lines.join(' | ') || '(no reply)';
     // group the frames by who sent them, then put each sender's reply together
     const by = {};
@@ -886,8 +888,16 @@ class DemoTransport {
       if (v == null) return this.out(/^(01|02)/.test(did) && parseInt(did.slice(2), 16) % 3 === 0 ? 'NO DATA\r\r>' : `18 DA F1 D6 03 7F 22 31\r\r>`);
       return this.out(`18 DA F1 D6 05 62 ${did.slice(0, 2)} ${did.slice(2)} ${hex(v >> 8)} ${hex(v & 255)}\r\r>`);
     }
-    if (this.sp === '3' && c === '1340FF') return setTimeout(() => this.out('53 00\r\r>'), 400);
-    if (this.sp === '3' && c === '134000') return setTimeout(() => this.out('53 00\r\r>'), 400);
+    if (this.sp === '3' && c === '1340FF') return setTimeout(() => this.out('53 01\r\r>'), 400);
+    if (this.sp === '3' && c === '134000') return setTimeout(() => this.out('53 56 82\r\r>'), 400);
+    if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && /^0322[0-9A-F]{4}$/.test(c)) {
+      const did = c.slice(4);
+      if (this.cra != null || this.cm) return this.out('NO DATA\r\r>');
+      if (did === 'F190') return this.out('18 DA F1 C7 10 14 62 F1 90 30 30 30\r18 DA F1 C7 21 30 30 30 30 30 30 30\r18 DA F1 C7 22 30 30 30 30 30 30 30\r\r>');
+      if (did === 'F18C') return this.out('18 DA F1 C7 10 08 62 F1 8C 00 10 01\r18 DA F1 C7 21 07 90 FF FF FF FF FF\r\r>');
+      if (did === 'F187') return this.out('18 DA F1 C7 07 62 F1 87 54 32 33 30\r\r>');
+      return this.out('18 DA F1 C7 03 7F 22 31\r\r>');
+    }
     if (this.sp === '7' && this.sh === 'DAC1F1' && !this.caf && /^0322[0-9A-F]{4}$/.test(c)) {
       const did = c.slice(4);
       if (did === 'F18C') return this.out('18 DA F1 C1 07 62 F1 8C 44 41 53 48\r\r>');
@@ -1530,14 +1540,18 @@ $('absBtn').onclick = () => moreRun('ABS fault codes', async elm => {
   if (b[0] === 0x7F) { moreShow('ABS fault codes', [['ABS unit', 'Answered, but refused the question (' + hex(b[2] ?? 0) + ')']], ''); return; }
   const rows = [['ABS unit reply (13 40 FF)', b.map(x => hex(x)).join(' ')]];
   const decode = x => { if (x[0] !== 0x53) return null; const n = x[1] ?? 0, codes = []; for (let i = 2; i + 1 < x.length && codes.length < n; i += 2) codes.push(obdCode(x[i], x[i + 1])); return {n, codes}; };
-  const l = r.list && r.list.length ? decode(r.list) : null, f = decode(b);
+  // Kevin's bike, Jan 1: 13 40 FF -> 53 01 (one code stored), 13 40 00 -> 53 56 82 (the codes, two bytes each, no count)
+  const listCodes = x => { if (x[0] !== 0x53) return null; const codes = []; for (let i = 1; i + 1 < x.length; i += 2) if (x[i] || x[i + 1]) codes.push(obdCode(x[i], x[i + 1])); return codes; };
+  const ABS_TEXT = {C1681: 'ABS computer internal error', C1682: 'lost contact with the engine computer over CAN', C1683: 'lost contact with the dash over CAN'};
+  const lc = r.list && r.list.length ? listCodes(r.list) : null, f = decode(b);
+  const l = f && lc ? {n: f.n, codes: lc.map(c => ABS_TEXT[c] ? `${c} (${ABS_TEXT[c]})` : c)} : null;
   if (r.list && r.list.length) rows.push(['Code list reply (13 40 00)', r.list.map(x => hex(x)).join(' ')]);
   const d = l || f;
   if (d) rows.unshift(['Stored ABS codes', d.n === 0 ? 'None' : d.codes.join(', ') || d.n + ' (list not readable)']);
   moreShow('ABS fault codes', rows, d ? (d.n ? 'Shown in the standard letter-and-number form; your ABS manual may list them differently. Nothing was cleared.' : 'Nothing was cleared.') : 'The ABS answered in a form I haven\'t decoded yet. Save the log and send it to me.');
 });
 // ---- Roll call: every 29-bit address is asked for its VIN (22 F190) and serial (22 F18C), read items only ----
-const KNOWN_ADDR = {D5: 'engine computer', D6: 'engine computer (answers here on your bike)', C1: 'dash (instruments)'};
+const KNOWN_ADDR = {D5: 'engine computer', D6: 'engine computer (answers here on your bike)', C1: 'dash (instruments)', C7: 'likely the chassis computer (VIN all zeros, serial 00 10 01 07 90; found Jan 1)'};
 $('rollBtn').onclick = () => moreRun('Find the bike\'s computers', async elm => {
   const found = [];
   moreShow('Find the bike\'s computers', [], 'Asking every address in turn (read only). About a minute…');
@@ -1558,6 +1572,7 @@ $('rollBtn').onclick = () => moreRun('Find the bike\'s computers', async elm => 
     }
   } finally { try { await elm.scanClose(); } catch (e) {} }
   logLine(`# ROLL done: ${found.length ? found.map(h => h.from).join(' ') : 'nobody answered'}`);
+  for (const h of found) if (/^[0-9A-F]{2}$/.test(h.from) && !$('scanWho').querySelector(`option[value="${h.from}"]`)) { const o = document.createElement('option'); o.value = h.from; o.textContent = 'Computer at ' + h.from + ' (just found)'; $('scanWho').appendChild(o); }
   moreShow('Find the bike\'s computers', found.map(h => [h.from, (KNOWN_ADDR[h.from] || 'not known yet') + ': ' + [h[0xF190], h[0xF18C]].filter(Boolean).join(', ')]), found.length ? 'Any address marked "not known yet" is worth sending me: the chassis computer is likely one of them. Read only; nothing was changed.' : 'Nobody answered. Check the ignition is on, then save the log and send it to me.');
 });
 // ---- Dash (instruments): read items only, in the normal session; no session change and no unlocking ----
@@ -1595,9 +1610,17 @@ $('scanBtn').onclick = async () => {
   logLine(`# SCAN START: read items 22 ${starts.map(h => hex(h) + 'xx').join(', ')} (${dids.length} items), read questions only`);
   const elm = S.elm, t0 = Date.now();
   try {
-    show('Finding the engine computer…');
-    who = await elm.scanOpen();
-    for (const t of elm.scanTrace || []) logLine('# SCAN ' + t);
+    const pick = $('scanWho').value;
+    if (/^[0-9A-F]{2}$/.test(pick)) {
+      show('Asking the computer at ' + pick + '…');
+      await elm.clearFilters();
+      for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1']) await elm.cmd(c);
+      await elm.scanTarget(pick); who = pick;
+    } else {
+      show('Finding the engine computer…');
+      who = await elm.scanOpen();
+      for (const t of elm.scanTrace || []) logLine('# SCAN ' + t);
+    }
     logLine(who ? `# SCAN asking ${who}` : '# SCAN nobody answered the first questions; asking every engine computer (DB33F1) and logging anything that answers');
     for (const did of dids) {
       if (SCAN.stop || !S.elm) break;
