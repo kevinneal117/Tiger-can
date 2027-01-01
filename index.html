@@ -1256,6 +1256,7 @@ const ONE_ONLY_STEPS = [
   {name: 'Kill switch', kind: 'toggle', go: 'With the engine off, move the kill switch to stop', end: 'Move the kill switch back to run'},
   {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
   {name: 'Cruise button', kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Cruise on/off press ${n} (cruise ${n === 1 ? 'on' : 'off'})`, kind: 'once', go: `Press the cruise control on/off button once, to switch cruise ${n === 1 ? 'on' : 'off'}`, end: 'Hands off'}))},
+  {name: 'Damping mode', kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Damping change ${n} (${n === 1 ? 'one step' : 'back'})`, kind: 'once', go: n === 1 ? 'On the dash, change the suspension damping one step, for example normal to sport' : 'Change the damping back to where it was', end: 'Hands off'}))},
   {name: 'Start button', kind: 'press', go: 'In neutral, press the start button and let the engine start', end: 'Let go of the start button. Leaving it idling or switching it off are both fine'},
 ];
 const G = {on: false, token: 0, audio: null, wake: null, voice: false};
@@ -1690,7 +1691,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['kill', 'Kill switch (also shows the fuel pump priming)', 'Move the kill switch to STOP', 'Move it back to RUN', 8, 0, '', 'Kill switch on RUN, then keep still', [0xE001, 0xE020]],
   ['squat', 'Push the back down (ride height)', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 0, 'analog'],
   ['sit', 'Sit on the bike (ride height)', 'Sit on the bike and stay still', 'Get off the bike', 12, 0, 'analog'],
-  ['damping', 'Suspension damping (comfort, normal, sport)', 'On the dash, change the suspension damping one step (for example normal to sport)', 'Change it back to where it was', 20, 0, 'analog'],
+  ['damping', 'Suspension damping (comfort, normal, sport; nothing moved in the chassis number blocks on Jan 1, try Damping mode in Test one thing)', 'On the dash, change the suspension damping one step (for example normal to sport)', 'Change it back to where it was', 20, 0, 'analog'],
   ['cancel', 'Indicator cancel button', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
   ['seat', 'Heated seat button', 'Press the heated seat button once', 'Leave it', 8],
   ['screenup', 'Windscreen up (button and motor)', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 0, '', 'Lower the screen all the way first, then keep still', [0xE009]],
