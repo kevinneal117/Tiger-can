@@ -246,7 +246,8 @@ function decode(id, d) {
     case 0x570: if (d.length >= 2) { put('clutch', !!(d[1] & 8)); put('brake', !!(d[1] & 0x40)); } break;
     case 0x500: if (d.length >= 8) { put('brake', !!(d[7] & 4)); put('damp', d[1]); } break; // byte 1: suspension damping setting (Kevin's test, 1 Jan 2027)
     case 0x550: if (d.length >= 3) put('range', le16(d, 1)); break;             // km to empty
-    case 0x569: if (d.length >= 3) put('cruise', !!(d[2] & 0x80)); break;        // likely, not confirmed yet
+    case 0x569: if (d.length >= 3) put('cruise', !!(d[2] & 0x80)); break;        // cruise engaged
+    case 0x530: if (d.length >= 7) { put('cruiseArm', !!(d[6] & 1)); put('cruiseSet', !!(d[6] & 2)); } break; // byte 6: 01 cruise on (lamp), 02 cruise set (Kevin's tests, 1 Jan 2027)
   }
 }
 
@@ -369,7 +370,7 @@ class BleTransport {
 // The Vgate can't keep up with the whole bus, so it listens to one message at a time, briefly, in turn.
 // Speed and rpm (518) come round every other step. Dwell times are from Kevin's logs: 518 and 570 repeat about
 // every 45 ms, 501 every 190 ms, 540, 550, 555 and 569 every 380 ms.
-const DWELL = {0x518: 160, 0x570: 160, 0x501: 260, 0x540: 450, 0x555: 450, 0x550: 450, 0x569: 450};
+const DWELL = {0x518: 160, 0x570: 160, 0x501: 260, 0x540: 450, 0x555: 450, 0x550: 450, 0x569: 450, 0x530: 450};
 const ROUND = [0x518, 0x540, 0x518, 0x501, 0x518, 0x570, 0x518, 0x555];
 class VgateSource {
   constructor(status) { this.status = status; this.run = 0; this.tr = null; this.elm = null; }
@@ -389,7 +390,7 @@ class VgateSource {
     let n = 0, nextV = 0, nextEng = 0;
     while (this.live(run)) {
       try {
-        const plan = n % 4 === 0 ? [...ROUND, 0x550, 0x569] : ROUND; n++;
+        const plan = n % 4 === 0 ? [...ROUND, 0x550, 0x569, 0x530] : ROUND; n++;
         for (const id of plan) {
           if (!this.live(run)) return;
           const {ended} = await this.elm.listen(id);
@@ -626,7 +627,7 @@ function draw() {
   cls('l-neutral', 'on', fresh('gear', staleMs * 2) && gear === 0);
   cls('l-high', 'on', lampOn('high')); cls('l-fog', 'on', lampOn('fog'));
   cls('l-brake', 'on', lampOn('brake')); cls('l-stop', 'on', lampOn('stop')); cls('l-stand', 'on', lampOn('stand')); cls('l-clutch', 'on', lampOn('clutch'));
-  cls('l-cruise', 'on', lampOn('cruise')); cls('l-grips', 'on', fresh('grips', staleMs * 2) && val('grips') > 0);
+  cls('l-cruise', 'on', lampOn('cruise') || lampOn('cruiseArm', 20000) || lampOn('cruiseSet', 20000)); text('l-cruise', lampOn('cruise') || lampOn('cruiseSet', 20000) ? 'Cruise set' : 'Cruise'); cls('l-grips', 'on', fresh('grips', staleMs * 2) && val('grips') > 0);
   cls('l-seat', 'on', fresh('seat', staleMs * 2) && val('seat') > 0); text('l-seat', ['Seat', 'Seat L', 'Seat H'][val('seat')] || 'Seat');
   text('l-grips', ['Grips', 'Grips L', 'Grips M', 'Grips H'][val('grips') & 3] || 'Grips'); // 501 byte 4 top bits: 08 off, 28 low, 48 medium, 68 high (Kevin's test, 1 Jan 2027)
   // clock

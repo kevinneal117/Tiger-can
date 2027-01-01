@@ -396,6 +396,8 @@ const ADDR_LIST = [
     ['540', 'byte 0, top 4 bits', 'Gear 1 to 6; 02 means neutral'],
     ['540', 'byte 3', 'Distance counter, one count about every 50 m'],
     ['550', 'bytes 1-2', 'Range to empty, km'],
+    ['530', 'byte 6, bits 01 / 02', 'Cruise on (the dash lamp, lit by the first Set press with the kill switch on RUN) / cruise set (Jan 1; the Dec 9 ride shows 0B while cruising, 09 after). Shown on the dash'],
+    ['569', 'byte 2, top bit', 'Cruise control engaged (seen on steady highway stretches; matches 530 byte 6 bit 02)'],
     ['500', 'byte 1', 'Suspension damping setting, 1 to 9: 1 comfort, 5 normal, 9 sport (Jan 1). Shown on the dash'],
     ['569', 'byte 5, top 5 bits', 'The same damping number (byte 5 divided by 8; 0x32 is 6, 0x4A is 9)'],
     ['C7 E021', 'read item', 'Horn sounding (Jan 1)'],
@@ -413,7 +415,6 @@ const ADDR_LIST = [
   ['Likely, not confirmed yet', [
     ['540', 'byte 0, bit 01', 'Low fuel lamp (Tiger 800 finding)'],
     ['540', 'byte 5', 'Counter that climbs even at a stop, maybe fuel used'],
-    ['569', 'byte 2, top bit', 'Cruise control engaged (seen on steady highway stretches)'],
     ['569', 'byte 5, bit 04', 'Set while the windscreen moves (1A to 1E during the screen step)'],
     ['C7 E300', 'bytes 32-33', 'About 425 with the engine off, 875 while it runs (Jan 1). Meaning unknown'],
     ['569', 'byte 0', 'Moves on its own: FF in the morning, 0C-0D in the afternoon, 50-87 on December rides (Jan 1). Meaning unknown'],
@@ -425,7 +426,7 @@ const ADDR_LIST = [
     ['274-277', 'all bytes', 'Motion sensor (lean and acceleration), noisy'],
   ]],
   ['Not found yet', [
-    ['?', '', 'Cruise Set and Reset buttons: the cruise lamp lights with the kill switch on RUN, engine off (Kevin). 570 byte 5 went 00 to 01 at the first Set press and stayed, likely the cruise lamp; a rerun with the kill switch on RUN will confirm'],
+    ['?', '', 'Cruise Set and Reset button presses themselves: only the cruise on / set state shows, in 530 byte 6. Reset changed nothing parked with the cruise lamp on (Jan 1); try on a ride'],
     ['?', '', 'Start button, horn switch (the horn output is C7 E021)'],
     ['?', '', 'Preload motor and its calibration sweep (the Ride watch catches it at switch-on)'],
     ['?', '', 'Cooling fan (needs the engine idling), odometer'],
@@ -1234,7 +1235,7 @@ async function watch(forced) {
   S.watchMode = mode;
   let plan;
   if (mode === 'guided') plan = guidedPlan;
-  else if (mode === 'dash') { let n = 0; plan = () => [...DASH_ROUND, ...(n++ % 4 === 0 ? [0x550, 0x569, 0x500] : [])].map(id => ({f: {id}, ms: DASH_DWELL[id] || 450})); }
+  else if (mode === 'dash') { let n = 0; plan = () => [...DASH_ROUND, ...(n++ % 4 === 0 ? [0x550, 0x569, 0x500, 0x530] : [])].map(id => ({f: {id}, ms: DASH_DWELL[id] || 450})); }
   else if (mode === 'one') {
     const id = parseInt($('oneId').value, 16);
     if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }
@@ -1801,8 +1802,8 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
   ['gripslevels', 'Heated grips levels', '', '', 0, 1, 'bus', '', [], 'Heated grips levels'],
   ['calib', 'Suspension calibration (engine start)', '', '', 0, 0, 'calib', '', []],
-  ['cruiseset', 'Cruise Set (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Cruise Set button'],
-  ['cruisereset', 'Cruise Reset (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
+  ['cruiseset', 'Cruise Set (kill switch on RUN)', '', '', 0, 1, 'bus', '', [], 'Cruise Set button'],
+  ['cruisereset', 'Cruise Reset (on a ride)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
   ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
@@ -1827,7 +1828,7 @@ function fillTestLists() {
   $('gFull').style.display = all ? '' : 'none';
 }
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
-const ONE_TO_FIND = [ 'Cruise Set button', 'Cruise Reset button', 'Start button'];
+const ONE_TO_FIND = ['Cruise Reset button', 'Start button'];
 $('showKnown').onchange = fillTestLists;
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
