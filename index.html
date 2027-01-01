@@ -904,6 +904,7 @@ class DemoTransport {
       [0x2D0, [this.btn, 0, 0, 0]],
       [0x110, [cnt, 0x40, 0x12, 0, 0, 0, 0, 0]],
       [0x3A4, [0x5C, 0x01, 0, 0]],
+      [0x2F0, [this.mode || 0x22, 0, cnt, 0]],
       [0x500, [0, 6 + Math.floor(t / 30) % 2, 0, 0, cnt, 1, 0, 1]],
       [0x501, [0, 0, 0, 0xD7, 0x09, 0, 0xFF, 0xFF]],
       [0x567, [0x55, 0x55, this.cancel ? 0x59 : 0x55, 0x95, 0x0A, 0, 0xEB, 0x08]],
@@ -1350,6 +1351,8 @@ const ONE_ONLY_STEPS = [
   {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
   // Kevin, 1 Jan 2027: cruise on a ride, normal use only, one action per step, 30 s to do each when it's safe. Watch only; the phone stays put
   // Kevin, 1 Jan 2027: parked lean test, sidestand vs held upright only (he is alone with a heavy bike). Watch only. 274 may read 0 until the bike has moved since switch-on, so 276 is the check
+  // Kevin, 1 Jan 2027: his ride modes are Rain, Road, Sport, Off-road and Rider. One mode per step, then Road again so the mode byte shows the same value twice. Whole bus, watch only
+  {name: 'Ride modes', kind: 'once', watch: 'guided', pair: [1, 5], steps: [['Rain', 'rain'], ['Road', 'road'], ['Sport', 'sport'], ['Off-road', 'off-road'], ['Rider', 'rider'], ['Road', 'road, again']].map(([m, say], k) => ({name: `Mode ${m}${k === 5 ? ' again' : ''}`, kind: 'once', go: `Kill switch on RUN. Change the ride mode to ${say}`, end: 'Leave it in that mode', win: 20000, quiet: 15000, show: [0x550, 7], snapAll: true, note: 'Change the mode now. You have 20 seconds.', quietNote: 'Leave it in that mode until the next step.'}))},
   {name: 'Lean, sidestand and upright', kind: 'once', watch: 'imu', steps: [
     ['upright 1', 'Stand beside the bike with good footing and hold it upright by the bars. Hold it there'],
     ['sidestand 1', 'Lower it gently back onto the sidestand and let go'],
@@ -1434,7 +1437,7 @@ async function gStep(tok, set, i, n, st, stopped) {
     if (st.show) {
       const e = S.ids.get(st.show[0]), v = e && e.data[st.show[1]]; logLine(`# STEP ${i}/${n} VALUE: ${st.name}: ${hex(st.show[0], 3)} byte ${st.show[1]} = ${v == null ? 'not heard' : hex(v)}`);
       // what every 500-57F message held once the step settled, so the end of the test can list the bytes that differ from step to step
-      G.snaps.push([st.name, new Map([...S.ids].filter(([id]) => id >= 0x500 && id < 0x580).map(([id, x]) => [id, [...x.data]]))]);
+      G.snaps.push([st.name, new Map([...S.ids].filter(([id]) => st.snapAll ? id <= 0x7FF : id >= 0x500 && id < 0x580).map(([id, x]) => [id, [...x.data]]))]);
     }
     return;
   }
@@ -1492,6 +1495,15 @@ async function guided(set, one) {
           if (new Set(vs).size > 1) diff.push(`${hex(id, 3)} byte ${b}: ` + G.snaps.map(([nm], k) => `${nm} ${vs[k] == null ? '?' : hex(vs[k])}`).join(', '));
         }
         logLine('# STEP VALUES THAT DIFFER: ' + (diff.length ? diff.join('; ') : 'none'));
+        if (one && one.pair && G.snaps.length > Math.max(...one.pair)) { // a byte that reads the same whenever the same setting comes back, and takes at least 3 values: the setting itself, not a counter
+          const [pa, pb] = one.pair, fit = [];
+          for (const [id, d0] of G.snaps[0][1]) for (let b = 0; b < d0.length; b++) {
+            const vs = G.snaps.map(([, m]) => m.get(id)?.[b]);
+            if (vs.some(v => v == null) || vs[pa] !== vs[pb] || new Set(vs).size < 3) continue;
+            fit.push(`${hex(id, 3)} byte ${b}: ` + G.snaps.map(([nm], k) => `${nm} ${hex(vs[k])}`).join(', '));
+          }
+          logLine('# VALUES THAT FOLLOW THE SETTING: ' + (fit.length ? fit.join('; ') : 'none'));
+        }
       }
       if (G.chg && G.chg.size) { // bytes that changed only in the steps, never in the quiet start
         const only = [...G.chg].filter(([, m]) => !m.start && Object.keys(m).length).map(([k, m]) => k + ' (' + Object.entries(m).map(([st, n]) => `${st} ${n}x`).join(', ') + ')');
@@ -1853,7 +1865,8 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['rear', 'Rear brake', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
   ['gripslevels', 'Heated grips levels', '', '', 0, 1, 'bus', '', [], 'Heated grips levels'],
-  ['lean', 'Lean (sidestand and upright)', '', '', 0, 0, 'bus', '', [], 'Lean, sidestand and upright'],
+  ['ridemode', 'Ride modes (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Ride modes'],
+  ['lean', 'Lean (sidestand and upright)', '', '', 0, 1, 'bus', '', [], 'Lean, sidestand and upright'],
   ['calib', 'Suspension calibration (engine start)', '', '', 0, 0, 'calib', '', []],
   ['cruiseset', 'Cruise Set (kill switch on RUN)', '', '', 0, 1, 'bus', '', [], 'Cruise Set button'],
   ['cruisereset', 'Cruise Reset (on a ride)', '', '', 0, 1, 'bus', '', [], 'Cruise Reset on a ride'],
@@ -1882,7 +1895,7 @@ function fillTestLists() {
   $('gFull').style.display = all ? '' : 'none';
 }
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
-const ONE_TO_FIND = ['Lean, sidestand and upright'];
+const ONE_TO_FIND = ['Ride modes'];
 $('showKnown').onchange = fillTestLists;
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
@@ -1896,7 +1909,7 @@ $('testBtn').onclick = () => {
   }
   if (a[0] === 'calib') { // Kevin, 1 Jan 2027: the suspension calibrates at the next engine start. Watch only: no calibrate or test command exists in this page
     return watchRun({to: 'C7', fast: false, multi: true, bus: 800, dids: CALIB_DIDS, name: a[1], expect: [], maxMs: 300000, steps: [
-      ['still', 'On the stand, in the open air. Ignition on, engine off, keep still (the test starts in 20 s)', 20],
+      ['still', 'On the stand, in the open air. Ignition on, engine off, keep still. Switching from Off-road to a road mode before this makes the suspension adjust at the start (the test starts in 20 s)', 20],
       ['start', 'NOW: Start the engine and let it idle. Keep still while the suspension sets itself', 60],
       ['after', 'Keep idling and keep still, nearly done', 30]]});
   }
