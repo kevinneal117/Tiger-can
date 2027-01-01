@@ -87,3 +87,7 @@ The page keeps the scanner connection separate from everything else, so a WiCAN 
 ## Files
 
 - `index.html`: the whole tool in one file. No internet needed after it loads, and nothing leaves your phone.
+
+
+## Dash tab
+The Dash tab shows the Tiger dash (dash.html) in a frame. It takes every bus message from this page's scanner (no second Bluetooth link), plus battery, coolant and intake air. Connecting on the Dash tab starts it by itself. Full screen fills the phone; the × closes it. Tap the dash for its settings (pretend ride or live, day/night, units, split for navigation). It also shows the damping setting (500 byte 1) and a Stand lamp (540 byte 0, bit 3). The guided tests moved to the Diag tab.

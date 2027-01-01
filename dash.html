@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Tiger dash</title>
+<meta name="claude:search" content="A full-screen motorcycle dashboard in the style of a factory-fitted adventure-bike colour TFT, for a phone held sideways: a segmented rev arc with a shift light, a big central speed, a gear circle, an info bar for temperatures, battery, range and trip, and small warning lamps along the top. It runs on pretend ride data or reads a Bluetooth OBD scanner. Day and night looks, and a split layout that leaves half the screen for navigation.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#05070a;--bg2:#0c1016;--tile:#0c1016;--line:#1f262f;--ink:#eef1f4;--dim:#7d8792;--track:#161c23;
+  --arc:#eef1f4;--accent:#ff8a00;--red:#ff3b30;--green:#2fcf6e;--blue:#3b82f6;--amber:#ffab1a;
+  color-scheme:dark;
+}
+:root.day{
+  --bg:#f4f6f8;--bg2:#ffffff;--tile:#ffffff;--line:#d3d9e0;--ink:#0a0d12;--dim:#56616e;--track:#dfe4ea;
+  --arc:#10151c;--accent:#e07800;--red:#dc1f14;--green:#00a544;--blue:#0057e0;--amber:#c97000;
+  color-scheme:light;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
+body{font:400 16px/1.2 Barlow,system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}
+#app{position:fixed;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:grid;grid-template-columns:1fr;grid-template-rows:100%}
+#app.split-right,#app.split-left{grid-template-columns:1fr 1fr}
+#app.split-left .dash{order:2}
+#nav{display:none}
+#app.split-right #nav,#app.split-left #nav{display:flex}
+
+/* ---------- dash ---------- */
+.dash{container-type:size;position:relative;height:100%;display:grid;grid-template-rows:auto 1fr auto;padding:2cqh 3cqw 0;gap:1cqh;background:linear-gradient(var(--bg2),var(--bg) 60%)}
+:root.day .dash{background:var(--bg)}
+
+/* top strip: turn arrows at the corners, small lamps, time */
+.top{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:2cqw;height:min(9cqh,6cqw)}
+.lamps{display:flex;justify-content:center;gap:1.6cqw;height:100%}
+.lamp{display:grid;place-items:center;height:100%;aspect-ratio:1.25;color:var(--track);font-size:min(3cqh,1.9cqw);font-weight:600;letter-spacing:.04em}
+.lamp svg{height:70%;width:auto;fill:currentColor}
+.lamp.on.g{color:var(--green)}.lamp.on.b{color:var(--blue)}.lamp.on.r{color:var(--red)}.lamp.on.a{color:var(--amber)}
+.lamp.txt{aspect-ratio:auto;padding:0 .4cqw}
+.lamp.turn{aspect-ratio:1.4}
+.lamp.turn.on{animation:flash .8s steps(1) infinite}
+@keyframes flash{50%{color:var(--track)}}
+.meta{display:flex;gap:1.4cqw;align-items:baseline;font-size:min(3.2cqh,2cqw);color:var(--dim);white-space:nowrap}
+.meta b{color:var(--ink);font-weight:500;font-size:1.35em;font-variant-numeric:tabular-nums}
+.chip{font-size:.9em}
+.chip.live{color:var(--green)}.chip.warn{color:var(--amber)}
+
+/* centre: rev arc with speed inside it, gear circle to the right */
+.mid{display:grid;grid-template-rows:36% minmax(0,1fr);gap:1cqh;min-height:0}
+.arc{display:block;width:100%;height:100%;overflow:visible}
+i{font-style:normal}
+.arc .seg{fill:var(--track)}
+.arc .seg.rz{fill:#3a1512}
+:root.day .arc .seg.rz{fill:#f3c9c5}
+.arc .seg.on{fill:var(--arc)}
+.arc .seg.rz.on{fill:var(--red)}
+.arc .base{stroke:var(--line);stroke-width:2;fill:none}
+.arc text{fill:var(--dim);font-family:Barlow,system-ui,sans-serif;font-weight:500;text-anchor:middle;dominant-baseline:central}
+.arc .rpmnum{fill:var(--ink);text-anchor:start;font-variant-numeric:tabular-nums}
+.arc .rpmnum tspan+tspan{fill:var(--dim)}
+.arc text.rzt{fill:var(--red)}
+.arc .tick{stroke:var(--dim);stroke-width:2.5}
+.arc .tick.rzt{stroke:var(--red)}
+body.shift .arc .seg.on{fill:var(--accent);animation:blink .16s steps(2) infinite}
+@keyframes blink{50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){body.shift .arc .seg.on,.lamp.turn.on{animation:none}}
+.center{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:0}
+.speed{grid-column:2;display:flex;align-items:baseline;gap:1cqw;line-height:1}
+.speed b{font-size:min(34cqh,19cqw);font-weight:500;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.speed span{font-size:min(5cqh,3cqw);color:var(--dim)}
+.gear{grid-column:3;justify-self:center;display:grid;place-items:center;width:min(24cqh,13cqw);aspect-ratio:1;border-radius:50%;border:2px solid var(--line);position:relative}
+.gear b{font-size:min(16cqh,9cqw);font-weight:500;line-height:1}
+.gear small{position:absolute;top:100%;margin-top:.6cqh;font-size:min(3cqh,1.9cqw);color:var(--dim)}
+.gear.n{border-color:var(--line)}.gear.n b{color:var(--green)}
+.side{grid-column:1;justify-self:center;display:grid;gap:1cqh;text-align:center}
+.side span{font-size:min(3cqh,1.9cqw);color:var(--dim)}
+.side b{font-size:min(7.5cqh,4.4cqw);font-weight:500;font-variant-numeric:tabular-nums}
+.side b em{font-style:normal;font-size:.45em;color:var(--dim);margin-left:.15em}
+
+/* bottom tiles */
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);margin:0 -3cqw;padding:0 3cqw}
+.tile{display:grid;gap:.6cqh;align-content:center;line-height:1.1;padding:1.6cqh 1.8cqw 2cqh;border-left:1px solid var(--line)}
+.tile:first-child{border-left:0;padding-left:0}
+.tile span{font-size:min(3cqh,1.9cqw);color:var(--dim)}
+.tile b{font-size:min(7.5cqh,4.4cqw);font-weight:500;font-variant-numeric:tabular-nums;line-height:1.15}
+.tile b i,.side b i{font-style:normal}
+.tile b em{font-style:normal;font-size:.45em;color:var(--dim);margin-left:.15em}
+.tile.hot b,.side.hot b{color:var(--red)}.side.cold b{color:var(--blue)}.tile.cold b{color:var(--blue)}
+.stale{opacity:.3}
+
+/* narrow or tall: half a tablet screen beside navigation, or a phone held upright */
+@container (aspect-ratio < 1.15){
+  .top{height:min(6cqh,9cqw);grid-template-columns:auto 1fr auto}
+  .meta{grid-column:1/-1;grid-row:2;justify-content:center;font-size:min(2.4cqh,3.6cqw)}
+  .top{grid-template-rows:auto auto;height:auto;row-gap:1cqh}
+  .lamps{height:min(5cqh,8cqw)}
+  .lamp{font-size:min(2.2cqh,3.2cqw)}
+  .lamp.turn{height:min(5cqh,8cqw)}
+  .mid{grid-template-rows:24% minmax(0,1fr)}
+  .center{grid-template-columns:1fr 1fr;grid-template-rows:auto auto;row-gap:5cqh;align-content:center}
+  .speed{grid-column:1/-1;justify-self:center}
+  .speed b{font-size:min(22cqh,30cqw)}.speed span{font-size:min(2.8cqh,4.2cqw)}
+  .side{grid-column:1;grid-row:2}.gear{grid-column:2;grid-row:2;width:min(14cqh,22cqw)}
+  .gear b{font-size:min(9cqh,14cqw)}.gear small{font-size:min(2cqh,3cqw)}
+  .side span{font-size:min(2cqh,3cqw)}.side b{font-size:min(5cqh,7.5cqw)}
+  .tiles{grid-template-columns:1fr 1fr}
+  .tile:nth-child(3){border-left:0;padding-left:0}.tile:nth-child(n+3){border-top:1px solid var(--line)}
+  .tile span{font-size:min(2cqh,3cqw)}.tile b{font-size:min(5cqh,7.5cqw)}
+}
+
+/* ---------- nav side (placeholder until a way is picked) ---------- */
+#nav{flex-direction:column;justify-content:center;align-items:center;gap:12px;padding:24px;background:var(--bg2);border-left:2px solid var(--line);text-align:center;color:var(--dim)}
+#app.split-left #nav{border-left:0;border-right:2px solid var(--line)}
+#nav svg{width:min(40%,180px);height:auto;stroke:var(--line);fill:none;stroke-width:3}
+#nav h3{margin:0;font-size:22px;color:var(--ink);font-weight:600}
+#nav p{margin:0;max-width:30ch;font-size:15px;line-height:1.35}
+
+/* ---------- settings sheet ---------- */
+#sheet{position:fixed;inset:0;display:none;background:rgba(0,0,0,.55);z-index:5}
+#sheet.show{display:block}
+.card{position:absolute;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));bottom:max(12px,env(safe-area-inset-bottom));width:min(420px,calc(100% - 24px));overflow:auto;background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:18px 18px 24px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.card h2{margin:0 0 4px;font-size:24px;font-weight:600}
+.card h4{margin:18px 0 8px;font-size:15px;color:var(--dim);font-weight:600}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;min-height:44px;border:0;border-radius:10px;background:none;font-weight:600}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.btn{min-height:46px;border:1px solid var(--line);border-radius:12px;padding:0 16px;background:var(--bg);font-weight:600;width:100%;margin-top:8px}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#000}
+.btn:disabled{opacity:.4}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.field{display:grid;gap:4px;font-size:14px;color:var(--dim)}
+.field input{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:18px;color:var(--ink)}
+.note{font-size:14px;color:var(--dim);line-height:1.4;margin:8px 0 0}
+#srcNote{min-height:1.4em}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.x{position:absolute;right:12px;top:12px;width:44px;height:44px;border:0;border-radius:22px;background:var(--bg);font-size:22px}
+.hint{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--tile);border:1px solid var(--line);color:var(--dim);padding:8px 14px;border-radius:99px;font-size:14px;transition:opacity .6s;pointer-events:none;z-index:4;white-space:nowrap}
+</style>
+</head>
+<body>
+<div id="app">
+  <section class="dash" id="dash">
+    <div class="top">
+      <div class="lamp turn g" id="l-left" aria-label="Left turn"><svg viewBox="0 0 24 24"><path d="M2 12 11 4v5h11v6H11v5z"/></svg></div>
+      <div class="lamps">
+        <div class="lamp txt g" id="l-neutral">N</div>
+        <div class="lamp b" id="l-high" aria-label="High beam"><svg viewBox="0 0 32 24"><path d="M20 3c-5 0-8 4-8 9s3 9 8 9c3.5 0 6-4 6-9s-2.5-9-6-9z"/><path d="M1 5h9v2.6H1zM1 10.7h9v2.6H1zM1 16.4h9V19H1z"/></svg></div>
+        <div class="lamp g" id="l-fog" aria-label="Fog lights"><svg viewBox="0 0 32 24"><path d="M20 3c-5 0-8 4-8 9s3 9 8 9c3.5 0 6-4 6-9s-2.5-9-6-9z"/><path d="m1 8 9-2v2.6l-9 2zM1 13.4l9-2V14l-9 2zM1 18.8l9-2v2.6l-9 2z"/><path d="M13 1.5c1 1.2 1 2.4 0 3.6s-1 2.4 0 3.6" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></div>
+        <div class="lamp txt r" id="l-brake">Brake</div>
+        <div class="lamp txt a" id="l-clutch">Clutch</div>
+        <div class="lamp txt a" id="l-stand">Stand</div>
+        <div class="lamp txt g" id="l-cruise">Cruise</div>
+        <div class="lamp txt a" id="l-grips">Grips</div>
+      </div>
+      <div class="meta"><span class="chip" id="src">Pretend ride</span><b id="clock">--:--</b></div>
+      <div class="lamp turn g" id="l-right" aria-label="Right turn"><svg viewBox="0 0 24 24"><path d="M22 12 13 4v5H2v6h11v5z"/></svg></div>
+    </div>
+    <div class="mid">
+      <svg class="arc" id="arc" aria-hidden="true">
+        <g id="arcSegs"></g>
+        <g id="arcTicks"></g>
+        <text class="rpmnum" id="rpmNum"><tspan id="rpm">0</tspan><tspan dx="6">rpm</tspan></text>
+      </svg>
+      <div class="center">
+        <div class="side" id="st-cool"><span>Coolant</span><b><i id="cool">--</i><em id="coolU">°F</em></b></div>
+        <div class="speed"><b id="spd">0</b><span id="spdU">mph</span></div>
+        <div class="gear" id="gearBox"><b id="gear">N</b><small>gear</small></div>
+      </div>
+    </div>
+    <div class="tiles">
+      <div class="tile" id="st-air"><span>Air in</span><b><i id="air">--</i><em id="airU">°F</em></b></div>
+      <div class="tile" id="st-volt"><span>Battery</span><b><i id="volt">--</i><em>V</em></b></div>
+      <div class="tile" id="st-range"><span>Range</span><b><i id="range">--</i><em id="rangeU">mi</em></b></div>
+      <div class="tile" id="st-damp"><span>Damping</span><b><i id="damp">--</i></b></div>
+      <div class="tile" id="st-trip"><span>Trip</span><b><i id="trip">0.0</i><em id="tripU">mi</em></b></div>
+    </div>
+  </section>
+  <aside id="nav">
+    <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/><path d="M50 14 61 50 50 86 39 50z"/></svg>
+    <h3>Navigation side</h3>
+    <p>Half the screen is kept for navigation. Which way it gets filled is still to be picked.</p>
+  </aside>
+</div>
+
+<div class="hint" id="hint">Tap anywhere for settings</div>
+
+<div id="sheet" role="dialog" aria-modal="true" aria-label="Dash settings">
+  <div class="card">
+    <button class="x" id="closeBtn" aria-label="Close">×</button>
+    <h2>Dash settings</h2>
+    <h4>Readings from</h4>
+    <div class="seg" id="srcSeg"><button data-v="demo">Pretend ride</button><button data-v="vgate">Vgate scanner</button></div>
+    <button class="btn pri" id="connectBtn">Connect to the scanner</button>
+    <p class="note" id="srcNote"></p>
+    <h4>Look</h4>
+    <div class="seg" id="themeSeg"><button data-v="auto">Auto</button><button data-v="day">Day</button><button data-v="night">Night</button></div>
+    <h4>Units</h4>
+    <div class="seg" id="unitSeg"><button data-v="imperial">mph, °F</button><button data-v="metric">km/h, °C</button></div>
+    <h4>Split screen</h4>
+    <div class="seg" id="splitSeg"><button data-v="off">Dash only</button><button data-v="right">Nav on right</button><button data-v="left">Nav on left</button></div>
+    <h4>Rev bar</h4>
+    <div class="row2">
+      <label class="field">Red zone from (rpm)<input id="redIn" type="number" inputmode="numeric" min="5000" max="12000" step="250"></label>
+      <label class="field">Shift light at (rpm)<input id="shiftIn" type="number" inputmode="numeric" min="3000" max="12000" step="250"></label>
+    </div>
+    <button class="btn" id="tripBtn">Reset trip</button>
+    <p class="note">This dash only listens. It asks the scanner for readings and never sends anything to the bike's computers.</p>
+  </div>
+</div>
+
+<script>
+{
+/* ================= core: decoding, scanner, sources ================= */
+const hex = (n, w = 2) => n.toString(16).toUpperCase().padStart(w, '0');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const le16 = (d, i) => d[i] | (d[i + 1] << 8);
+function errText(e) {
+  if (e == null) return 'unknown error';
+  if (typeof e === 'string') return e || 'unknown error';
+  const m = e.message ? String(e.message) : '', n = e.name && e.name !== 'Error' ? String(e.name) : '';
+  if (m || n) return n && m && !m.startsWith(n) ? `${n}: ${m}` : (m || n);
+  try { const t = JSON.stringify(e); if (t && t !== '{}') return t; } catch (x) {}
+  return 'unknown error';
+}
+const asError = e => e instanceof Error && e.message ? e : new Error(errText(e));
+function withTimeout(p, ms, msg) { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })]).finally(() => clearTimeout(t)); }
+
+// Latest value of each reading, with the time it arrived
+const sig = {};
+const put = (k, v) => { const now = performance.now(); sig[k] = {v, at: now, onAt: v ? now : sig[k] && sig[k].onAt}; };
+
+// What each bus message means on Kevin's Tiger (found in his logs of 9-10 Dec 2026).
+// Any source that hears bus frames (the Vgate now, a faster adapter later) feeds them through here.
+function decode(id, d) {
+  switch (id) {
+    case 0x518: if (d.length >= 4) { put('rpm', le16(d, 0) / 4); put('kmh', le16(d, 2) / 10); } break; // rpm, speed as the dash shows it
+    case 0x540: if (d.length >= 1) { const g = d[0] >> 4; put('gear', g >= 1 && g <= 6 ? g : 0); put('stand', !!(d[0] & 8)); } break; // bit 3: side stand down  // top 4 bits: gear, 0 = neutral
+    case 0x501: if (d.length >= 5) { put('left', !!(d[1] & 4)); put('right', !!(d[1] & 8)); put('fog', !!(d[1] & 0x10)); put('grips', d[4] >> 5); } break;
+    case 0x555: if (d.length >= 1) put('high', !!(d[0] & 1)); break;
+    case 0x570: if (d.length >= 2) { put('clutch', !!(d[1] & 8)); put('brake', !!(d[1] & 0x40)); } break;
+    case 0x500: if (d.length >= 8) { put('brake', !!(d[7] & 4)); put('damp', d[1]); } break; // byte 1: suspension damping setting (Kevin's test, 1 Jan 2027)
+    case 0x550: if (d.length >= 3) put('range', le16(d, 1)); break;             // km to empty
+    case 0x569: if (d.length >= 3) put('cruise', !!(d[2] & 0x80)); break;        // likely, not confirmed yet
+  }
+}
+
+function parseFrameLine(line) {
+  const s = line.trim().toUpperCase(); if (!s) return null;
+  let id, bytes;
+  if (s.includes(' ')) { const t = s.split(/\s+/); if (!/^[0-9A-F]{3}$/.test(t[0])) return null; id = t[0]; bytes = t.slice(1); }
+  else { if (!/^[0-9A-F]+$/.test(s) || s.length < 3 || (s.length - 3) % 2) return null; id = s.slice(0, 3); bytes = s.slice(3).match(/../g) || []; }
+  if (bytes.length > 8 || !bytes.every(b => /^[0-9A-F]{2}$/.test(b))) return null;
+  return {id: parseInt(id, 16), data: bytes.map(b => parseInt(b, 16))};
+}
+
+// ELM327 session. Only listening (AT MA with one-ID filters) and standard engine read questions (mode 01) go out.
+class Elm {
+  constructor(t) { this.t = t; this.buf = ''; this.lines = []; this.waiter = null; this.monitoring = false; this.onMonitorEnd = null; this.onFrame = () => {}; t.onData = s => this.feed(s); }
+  reset() { this.buf = ''; this.lines = []; this.waiter = null; if (this.monitoring || this.onMonitorEnd) { this.monitoring = false; const cb = this.onMonitorEnd; this.onMonitorEnd = null; cb && cb(); } }
+  feed(text) {
+    this.buf += text; let i;
+    while ((i = this.buf.search(/[\r\n>]/)) >= 0) {
+      const ch = this.buf[i], line = this.buf.slice(0, i).trim(); this.buf = this.buf.slice(i + 1);
+      if (line) { const f = this.monitoring && parseFrameLine(line); if (f) this.onFrame(f); else this.lines.push(line); }
+      if (ch === '>') this.prompt();
+    }
+  }
+  prompt() {
+    if (this.monitoring) { this.monitoring = false; const cb = this.onMonitorEnd; this.onMonitorEnd = null; cb && cb(); }
+    const w = this.waiter; this.waiter = null; w && w.resolve(this.lines.splice(0));
+  }
+  waitPrompt(ms) { return new Promise((resolve, reject) => { const e = {resolve: v => { clearTimeout(tm); resolve(v); }}; const tm = setTimeout(() => { if (this.waiter === e) this.waiter = null; reject(new Error('Scanner did not answer')); }, ms); this.waiter = e; }); }
+  async send1(c, ms) { const p = this.waitPrompt(ms); p.catch(() => {}); try { await this.t.write(c); } catch (e) { this.waiter = null; throw asError(e); } return p; }
+  async cmd(c, ms = 2500) {
+    if (!/^(AT[A-Z0-9 ]+|01[0-9A-F]{2})$/.test(c)) throw new Error('Not a command this dash sends'); // scanner settings and engine read questions only
+    this.lines = []; let out = await this.send1(c + '\r', ms);
+    if (out.includes('?')) out = await this.send1(c + '\r', ms);
+    return out;
+  }
+  async ping(ms = 1500) { this.reset(); try { await this.send1('ATI\r', ms); } catch (e) { return false; } await sleep(250); this.reset(); return true; }
+  async init() {
+    let id = ''; const atz = async () => (await this.cmd('ATZ', 4000)).find(l => /ELM|v\d/i.test(l)) || '';
+    try { id = await atz(); } catch (e) {}
+    if (!id) { await sleep(300); this.reset(); try { id = await atz(); } catch (e) {} } // a scanner left listening eats the first ATZ
+    // ATCSM1: silent listening, the scanner doesn't acknowledge frames on the bus
+    for (const c of ['ATE0', 'ATL0', 'ATS1', 'ATH1', 'ATD0', 'ATSP6', 'ATCAF0', 'ATCFC0', 'ATCSM1']) { try { await this.cmd(c); } catch (e) {} }
+    return id;
+  }
+  async listen(id) {
+    await this.cmd('ATCRA' + hex(id, 3));
+    this.lines = []; this.monitoring = true;
+    const ended = new Promise(r => { this.onMonitorEnd = r; });
+    try { await this.t.write('ATMA\r'); } catch (e) { this.monitoring = false; this.onMonitorEnd = null; throw asError(e); }
+    return {ended}; // wrapped: an async function would otherwise wait for it
+  }
+  async stopListening() { if (!this.monitoring) return; try { await this.send1('X', 2000); } catch (e) { this.reset(); throw asError(e); } }
+  async voltage() { const l = (await this.cmd('ATRV')).find(x => /\d+(\.\d+)?V/i.test(x)); return l ? parseFloat(l) : null; }
+  // Standard engine values, asked the way Kevin's bike answers: 29-bit, to every engine computer (18DB33F1); it replies from D6.
+  async engine(pids) {
+    const out = {};
+    try {
+      for (const c of ['ATCRA', 'ATSP7', 'ATCAF1', 'ATCFC1', 'ATCP18', 'ATSHDB33F1']) await this.cmd(c);
+      for (const pid of pids) {
+        let lines = []; try { lines = await this.cmd('01' + hex(pid), 2500); } catch (e) { continue; }
+        for (const l of lines) { const t = l.toUpperCase().split(/\s+/), k = t.findIndex((x, j) => x === '41' && t[j + 1] === hex(pid)); if (k >= 0) { out[pid] = t.slice(k + 2).filter(x => /^[0-9A-F]{2}$/.test(x)).map(x => parseInt(x, 16)); break; } }
+      }
+    } finally { for (const c of ['ATCAF0', 'ATCFC0', 'ATSP6', 'ATH1', 'ATS1']) { try { await this.cmd(c); } catch (e) {} } }
+    return out;
+  }
+}
+
+// Bluetooth LE layouts used by ELM327 scanners (same list as the Tiger CAN page)
+const U = s => s.length === 4 ? `0000${s.toLowerCase()}-0000-1000-8000-00805f9b34fb` : s.toLowerCase();
+const PROFILES = [
+  {name: 'Vgate 18F0', svc: U('18F0'), rx: U('2AF0'), tx: U('2AF1')},
+  {name: 'Vgate E781', svc: U('e7810a71-73ae-499d-8c15-faa9aef0c3f2'), rx: U('bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'), tx: U('bef8d6c9-9c21-4c9e-b632-bd58c1009f9f')},
+  {name: 'FFF0', svc: U('FFF0'), rx: U('FFF1'), tx: U('FFF2')},
+  {name: 'FFE0', svc: U('FFE0'), rx: U('FFE1'), tx: U('FFE1')},
+  {name: 'Nordic UART', svc: U('6e400001-b5a3-f393-e0a9-e50e24dcca9e'), rx: U('6e400003-b5a3-f393-e0a9-e50e24dcca9e'), tx: U('6e400002-b5a3-f393-e0a9-e50e24dcca9e')},
+];
+class BleTransport {
+  constructor() { this.onData = () => {}; this.onClose = null; this.dev = null; this.tx = null; this.dec = new TextDecoder(); this.q = Promise.resolve(); this.notify = e => this.onData(this.dec.decode(e.target.value)); }
+  get connected() { return !!(this.dev && this.dev.gatt && this.dev.gatt.connected); }
+  async connect() {
+    if (!navigator.bluetooth) throw new Error('This browser has no Bluetooth. On your iPhone, open the dash in Bluefy.');
+    this.dev = await navigator.bluetooth.requestDevice({filters: ['IOS-Vlink', 'IOS-VLINK', 'Vlink', 'VLINK', 'vLinker', 'ANDROID-VLINK', 'OBD', 'ELM', 'iCar', 'WiC'].map(namePrefix => ({namePrefix})), optionalServices: PROFILES.map(p => p.svc)});
+    this.dev.addEventListener('gattserverdisconnected', () => this.onClose && this.onClose());
+    return this.open();
+  }
+  async reconnect() { if (!this.dev) throw new Error('No scanner picked yet'); if (this.dev.gatt.connected) { try { this.dev.gatt.disconnect(); } catch (e) {} await sleep(600); } return this.open(); }
+  async open() {
+    this.tx = null; this.q = Promise.resolve();
+    const gatt = await withTimeout(this.dev.gatt.connect(), 12000, 'The scanner did not accept the Bluetooth connection');
+    for (const p of PROFILES) {
+      try {
+        const svc = await gatt.getPrimaryService(p.svc), rx = await svc.getCharacteristic(p.rx), tx = p.tx === p.rx ? rx : await svc.getCharacteristic(p.tx);
+        rx.removeEventListener('characteristicvaluechanged', this.notify); rx.addEventListener('characteristicvaluechanged', this.notify);
+        await rx.startNotifications(); this.tx = tx; return this.dev.name || 'Scanner';
+      } catch (e) {}
+    }
+    try { gatt.disconnect(); } catch (e) {}
+    throw new Error('Connected, but this scanner uses a Bluetooth layout the dash does not know yet.');
+  }
+  write(s) {
+    const bytes = new TextEncoder().encode(s);
+    const job = this.q.catch(() => {}).then(async () => {
+      if (!this.tx || !this.connected) throw new Error('Bluetooth link to the scanner is down');
+      for (let i = 0; i < bytes.length; i += 20) {
+        const part = bytes.slice(i, i + 20);
+        const w = this.tx.properties.writeWithoutResponse && this.tx.writeValueWithoutResponse ? this.tx.writeValueWithoutResponse(part) : this.tx.writeValue(part);
+        await withTimeout(w, 4000, 'Bluetooth write got no answer for 4 s');
+      }
+    });
+    this.q = job; return job;
+  }
+  disconnect() { try { this.dev && this.dev.gatt.disconnect(); } catch (e) {} }
+}
+
+// ---- Sources. Each one only calls decode(id, bytes) for bus frames and put() for engine values. ----
+// A faster adapter later (WiCAN or OBDLink CX streaming the whole bus) becomes one more source that calls
+// decode() for every frame it hears; nothing else on the page changes.
+
+// The Vgate can't keep up with the whole bus, so it listens to one message at a time, briefly, in turn.
+// Speed and rpm (518) come round every other step. Dwell times are from Kevin's logs: 518 and 570 repeat about
+// every 45 ms, 501 every 190 ms, 540, 550, 555 and 569 every 380 ms.
+const DWELL = {0x518: 160, 0x570: 160, 0x501: 260, 0x540: 450, 0x555: 450, 0x550: 450, 0x569: 450};
+const ROUND = [0x518, 0x540, 0x518, 0x501, 0x518, 0x570, 0x518, 0x555];
+class VgateSource {
+  constructor(status) { this.status = status; this.run = 0; this.tr = null; this.elm = null; }
+  get label() { return 'Vgate'; }
+  async start(tr = new BleTransport()) {
+    this.status('Connecting…', 'warn');
+    this.tr = tr; const name = await tr.connect();
+    this.elm = new Elm(tr); this.elm.onFrame = f => decode(f.id, f.data);
+    tr.onClose = () => this.recover('Bluetooth link dropped');
+    await this.elm.init();
+    this.status('Vgate · live', 'live', `Connected to ${name}.`);
+    this.loop(++this.run);
+  }
+  stop() { this.run++; const tr = this.tr; this.tr = this.elm = null; try { tr && tr.disconnect(); } catch (e) {} }
+  live(run) { return run === this.run && this.elm; }
+  async loop(run) {
+    let n = 0, nextV = 0, nextEng = 0;
+    while (this.live(run)) {
+      try {
+        const plan = n % 4 === 0 ? [...ROUND, 0x550, 0x569] : ROUND; n++;
+        for (const id of plan) {
+          if (!this.live(run)) return;
+          const {ended} = await this.elm.listen(id);
+          await Promise.race([ended, sleep(DWELL[id])]);
+          if (this.elm.monitoring) await this.elm.stopListening();
+        }
+        const now = performance.now();
+        if (now > nextV) { nextV = now + 10000; const v = await this.elm.voltage(); if (v) put('volt', v); }
+        if (now > nextEng) { // coolant and intake air change slowly; asking costs about a second of listening
+          nextEng = now + 20000;
+          const o = await this.elm.engine([0x05, 0x0F]);
+          if (o[5]) put('coolant', o[5][0] - 40);
+          if (o[0x0F]) put('intake', o[0x0F][0] - 40);
+        }
+      } catch (e) {
+        if (!this.live(run)) return;
+        if (await this.elm.ping()) continue; // one hiccup; the scanner still answers
+        await this.recover(errText(e)); if (!this.live(run)) return;
+      }
+    }
+  }
+  async recover(why) {
+    if (this.recovering) return this.recovering;
+    const tr = this.tr, run = this.run; if (!tr) return;
+    this.status('Reconnecting…', 'warn', `Lost the scanner (${why}). Reconnecting by itself.`);
+    this.recovering = (async () => {
+      let delay = 1000;
+      while (run === this.run && this.tr === tr) {
+        try { await tr.reconnect(); this.elm.reset(); await this.elm.init(); if (await this.elm.ping(2500)) { this.status('Vgate · live', 'live', 'Reconnected.'); return; } }
+        catch (e) { if (/SecurityError|NotAllowedError|gesture/i.test(errText(e))) { this.status('Tap to reconnect', 'warn', 'Open settings and tap Connect to join the scanner again.'); this.stop(); return; } }
+        await sleep(delay); delay = Math.min(delay * 2, 5000);
+      }
+    })().finally(() => { this.recovering = null; });
+    return this.recovering;
+  }
+}
+
+// Pretend ride: makes the same bus frames the Tiger sends, with the same byte layout, and runs them through decode().
+class DemoSource {
+  constructor(status) { this.status = status; this.timer = null; }
+  get label() { return 'Pretend ride'; }
+  start() {
+    const RATIO = [0, 10, 13.5, 18, 21.5, 24.5, 26.5]; // km/h per 1000 rpm in each gear, from Kevin's evening ride
+    const PLAN = [ // seconds, target km/h, extras
+      [6, 0, {neutral: 1}], [3, 0, {}], [14, 72, {}], [6, 72, {left: 1}], [16, 112, {}], [16, 112, {cruise: 1}],
+      [8, 60, {brake: 1}], [5, 60, {right: 1, high: 0}], [12, 95, {high: 1}], [7, 0, {brake: 1}], [4, 0, {neutral: 1}],
+    ];
+    const total = PLAN.reduce((a, p) => a + p[0], 0);
+    let kmh = 0, gear = 0, clutchUntil = 0, dist = 0, range = 402, coolant = 58, t0 = performance.now(), last = t0, cnt = 0, flashT = 0;
+    this.status('Pretend ride', '', 'Showing a made-up ride so you can judge the look. Nothing is connected.');
+    const tick = () => {
+      const now = performance.now(), dt = (now - last) / 1000; last = now;
+      let t = ((now - t0) / 1000) % total, i = 0; while (t > PLAN[i][0]) { t -= PLAN[i][0]; i++; }
+      const [, target, x] = PLAN[i];
+      const acc = target > kmh ? 9 : x.brake ? 14 : 3;
+      kmh += Math.max(-acc * dt, Math.min(acc * dt, target - kmh));
+      if (kmh < .5 && target === 0) kmh = 0;
+      // gear choice like a rider: short-shift when cruising, rev it out when accelerating
+      if (x.neutral || kmh === 0) gear = x.neutral ? 0 : 1;
+      else {
+        if (gear === 0) gear = 1;
+        const rpmNow = kmh / RATIO[gear] * 1000, accel = target - kmh > 3;
+        if (gear < 6 && rpmNow > (accel ? 6800 : 4200)) { gear++; clutchUntil = now + 280; }
+        else if (gear > 1 && rpmNow < 2300) { gear--; clutchUntil = now + 280; }
+      }
+      const rpm = gear === 0 || kmh < 6 ? 1250 + Math.random() * 30 : Math.max(1250, kmh / RATIO[gear] * 1000);
+      dist += kmh * dt / 3600; range = Math.max(0, 402 - dist * 1.05); coolant = Math.min(92, coolant + dt * 0.4);
+      flashT = (flashT + dt) % .8; cnt = (cnt + 1) & 15;
+      const r = Math.round(rpm * 4), k = Math.round(kmh * 10), lamps = (x.left ? 4 : 0) | (x.right ? 8 : 0) | 0x10;
+      decode(0x518, [r & 255, r >> 8, k & 255, k >> 8, 0, 0, cnt << 4, 0x39]);
+      decode(0x540, [gear ? gear << 4 : 0x02, 0, 0, Math.floor(dist * 20) & 255, 0, 0, 0, 0]);
+      decode(0x501, [0, flashT < .4 ? lamps : lamps & 0x10, 0, 0, 0x69, 0, 0, 0]);
+      decode(0x555, [x.high ? 0x43 : 0x42, 0, x.high ? 4 : 3, 0, 0, 0, 0, 0]);
+      decode(0x570, [Math.round(rpm / 60), (now < clutchUntil || x.neutral ? 8 : 0) | (x.brake ? 0x40 : 0), 0, 0, 0, 0, 0, 0]);
+      const rg = Math.round(range); decode(0x550, [0, rg & 255, rg >> 8, 0, 0, 0, 0, 0]);
+      decode(0x569, [0, 0, x.cruise ? 0xC1 : 0x41, 0, 0, 0, 0x1A, 0]);
+      put('coolant', coolant); put('intake', 14); put('volt', 14.1 - (gear === 0 ? 0.5 : 0));
+    };
+    this.timer = setInterval(tick, 50); tick();
+  }
+  stop() { clearInterval(this.timer); this.timer = null; }
+}
+
+/* ================= screen ================= */
+const $ = id => document.getElementById(id);
+// Shown inside the Tiger CAN page (dash.html in an iframe): the page owns the scanner and passes every bus message here
+let EMBED = false; try { EMBED = window.parent !== window && !!window.parent.__tigercan; } catch (e) {}
+const store = {get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }};
+const SET = {
+  theme: store.get('tigerdash.theme', 'auto'), split: store.get('tigerdash.split', 'off'),
+  red: +store.get('tigerdash.red', 9500), shift: +store.get('tigerdash.shift', 9000), src: store.get('tigerdash.src', 'demo'),
+  get imp() { return store.get('tigercan.units', 'imperial') !== 'metric'; }, // shared with the Tiger CAN page
+};
+// Rev band shaped like a hockey stick: a flat run along the bottom of its row that sweeps up at the high end.
+// Drawn in screen pixels at whatever size the row has, so text keeps its size and never stretches. After drawing,
+// every number is checked against the others and the band; if any would touch, fewer numbers are shown.
+const TACH_MAX = 10000, NSEG = 56;
+let segs = [], tachGeom = null, litNow = -1;
+const f = n => n.toFixed(1);
+function tachShape(w, h) {
+  const fs = Math.max(11, Math.min(24, h * 0.17));            // scale numbers
+  const t0 = Math.max(8, Math.min(30, h * 0.15)), t1 = Math.max(12, Math.min(52, h * 0.27)); // band thickness, thin to thick
+  const lab = Math.max(4, fs * 0.35) + fs + 8; // room for ticks and numbers under and to the right of the band
+  const x0 = fs * 0.4 + 2, xE = w - t1 * 0.5 - fs * 1.4 - 6, yB = h - t0 / 2 - lab, yT = t1 * 0.3 + 2, x1 = x0 + (xE - x0) * 0.62;
+  const c1 = [x1 + (xE - x1) * 0.48, yB], c2 = [xE - (xE - x1) * 0.03, yB - (yB - yT) * 0.6], e = [xE, yT];
+  const pts = [];
+  for (let i = 0; i <= 120; i++) pts.push([x0 + (x1 - x0) * i / 120, yB]);
+  for (let i = 1; i <= 240; i++) { const u = i / 240, v = 1 - u; pts.push([v * v * v * x1 + 3 * v * v * u * c1[0] + 3 * v * u * u * c2[0] + u * u * u * e[0], v * v * v * yB + 3 * v * v * u * c1[1] + 3 * v * u * u * c2[1] + u * u * u * e[1]]); }
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const L = cum[cum.length - 1], flatEnd = cum[120] / L;
+  const at = s => { // point, unit normal pointing to the outside of the bend, thickness, at fraction s of the length
+    const d = Math.max(0, Math.min(L, s * L)); let i = 1; while (i < cum.length - 1 && cum[i] < d) i++;
+    const k = (d - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), p = [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k];
+    let tx = pts[i][0] - pts[i - 1][0], ty = pts[i][1] - pts[i - 1][1]; const m = Math.hypot(tx, ty) || 1; tx /= m; ty /= m;
+    const r = Math.max(0, (s - flatEnd) / (1 - flatEnd)), t = t0 + (t1 - t0) * Math.pow(r, 1.3);
+    return {p, n: [-ty, tx], t}; // normal to the outside of the bend: down on the flat run, right on the rise
+  };
+  return {at, fs, w, h};
+}
+const boxHit = (a, b, pad = 2) => a[0] < b[2] + pad && b[0] < a[2] + pad && a[1] < b[3] + pad && b[1] < a[3] + pad;
+function bandHit(G, box, pad = 2) { // does the box touch the band itself (not just its outline box)?
+  for (let i = 0; i <= 400; i++) {
+    const {p, t} = G.at(i / 400), dx = Math.max(box[0] - p[0], 0, p[0] - box[2]), dy = Math.max(box[1] - p[1], 0, p[1] - box[3]);
+    if (Math.hypot(dx, dy) < t * 0.72 + pad) return true; // 0.72: half the thickness, plus the square corners of a segment
+  }
+  return false;
+}
+function drawTach() {
+  const svg = $('arc'), w = svg.clientWidth, h = svg.clientHeight; if (!w || !h) return;
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const G = tachShape(w, h), {at, fs} = G;
+  // band segments
+  const segBoxes = []; let sh = '';
+  for (let i = 0; i < NSEG; i++) {
+    const a = i / NSEG, b = (i + 1) / NSEG, g = 0.22 / NSEG, A = at(a + g / 2), B = at(b - g / 2);
+    const P = [[A.p[0] - A.n[0] * A.t / 2, A.p[1] - A.n[1] * A.t / 2], [A.p[0] + A.n[0] * A.t / 2, A.p[1] + A.n[1] * A.t / 2], [B.p[0] + B.n[0] * B.t / 2, B.p[1] + B.n[1] * B.t / 2], [B.p[0] - B.n[0] * B.t / 2, B.p[1] - B.n[1] * B.t / 2]];
+    sh += `<path class="seg${b * TACH_MAX > SET.red ? ' rz' : ''}" d="M${P.map(q => f(q[0]) + ' ' + f(q[1])).join('L')}Z"/>`;
+    segBoxes.push([Math.min(...P.map(q => q[0])), Math.min(...P.map(q => q[1])), Math.max(...P.map(q => q[0])), Math.max(...P.map(q => q[1]))]);
+  }
+  $('arcSegs').innerHTML = sh; segs = [...$('arcSegs').children]; litNow = -1;
+  // scale: ticks and numbers outside the band; try every number, then every other, then 0, 5 and 10
+  const tickLen = Math.max(4, fs * 0.35);
+  let chosen = null;
+  for (const step of [1, 2, 5]) {
+    const marks = [];
+    for (let k = 0; k <= 10; k += step) {
+      const {p, n, t} = at(k / 10), o = t / 2 + 3, s = String(k), cw = fs * 0.62 * s.length, c = [p[0] + n[0] * (o + tickLen + 3 + fs * 0.55), p[1] + n[1] * (o + tickLen + 3 + fs * 0.55)];
+      marks.push({k, s, p, n, o, c, box: [c[0] - cw / 2, c[1] - fs * 0.5, c[0] + cw / 2, c[1] + fs * 0.5]});
+    }
+    const ok = marks.every((m, i) => m.box[0] >= 0 && m.box[2] <= w && m.box[1] >= 0 && m.box[3] <= h && !bandHit(G, m.box, 1) && marks.every((o, j) => j === i || !boxHit(m.box, o.box, 4)));
+    chosen = marks; if (ok) break;
+  }
+  let tk = '';
+  for (const m of chosen) {
+    const rz = m.k * 1000 >= SET.red ? ' rzt' : '';
+    tk += `<line class="tick${rz}" x1="${f(m.p[0] + m.n[0] * m.o)}" y1="${f(m.p[1] + m.n[1] * m.o)}" x2="${f(m.p[0] + m.n[0] * (m.o + tickLen))}" y2="${f(m.p[1] + m.n[1] * (m.o + tickLen))}"/><text class="${rz.trim()}" x="${f(m.c[0])}" y="${f(m.c[1])}" font-size="${f(fs)}">${m.s}</text>`;
+  }
+  $('arcTicks').innerHTML = tk;
+  // rpm readout in the empty corner above the flat run, only where it touches nothing
+  const rf = Math.max(12, Math.min(30, h * 0.2)), rn = $('rpmNum');
+  rn.setAttribute('x', '0'); rn.setAttribute('y', f(rf * 0.6)); rn.setAttribute('font-size', f(rf));
+  const rbox = [0, 0, rf * 0.56 * 9, rf * 1.2];
+  rn.style.display = chosen.some(m => boxHit(rbox, m.box, 4)) || bandHit(G, rbox, 4) ? 'none' : '';
+  tachGeom = G;
+}
+if (window.ResizeObserver) new ResizeObserver(() => drawTach()).observe($('arc')); else addEventListener('resize', drawTach);
+setTimeout(drawTach, 0); document.fonts && document.fonts.ready.then(drawTach);
+function drawTicks() { drawTach(); }
+function applyLook() {
+  const night = SET.theme === 'night' || (SET.theme === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.classList.toggle('day', !night);
+  $('app').className = SET.split === 'off' ? '' : 'split-' + SET.split;
+  drawTicks();
+  $('spdU').textContent = SET.imp ? 'mph' : 'km/h';
+  for (const k of ['coolU', 'airU']) $(k).textContent = SET.imp ? '°F' : '°C';
+  for (const k of ['rangeU', 'tripU']) $(k).textContent = SET.imp ? 'mi' : 'km';
+  for (const [seg, val] of [['srcSeg', SET.src], ['themeSeg', SET.theme], ['unitSeg', SET.imp ? 'imperial' : 'metric'], ['splitSeg', SET.split]])
+    for (const b of $(seg).children) b.classList.toggle('on', b.dataset.v === val);
+  $('redIn').value = SET.red; $('shiftIn').value = SET.shift;
+  $('connectBtn').hidden = SET.src !== 'vgate';
+  for (const b of $('srcSeg').children) b.classList.toggle('on', b.dataset.v === SET.src);
+}
+if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyLook);
+
+let pageHeard = 0, source = null, trip = +store.get('tigerdash.trip', 0), lastTripAt = performance.now();
+function setStatus(chip, cls, note) { $('src').textContent = chip; $('src').className = 'chip ' + (cls || ''); if (note != null) $('srcNote').textContent = note; }
+function useSource(kind) {
+  if (source) source.stop();
+  for (const k in sig) delete sig[k];
+  SET.src = kind; if (EMBED) store.set('tigerdash.embedSrc', kind); else store.set('tigerdash.src', kind); applyLook();
+  if (kind === 'demo') { source = new DemoSource(setStatus); source.start(); }
+  else if (kind === 'page') { source = {stop() {}}; pageHeard = 0; setStatus('Waiting for the page', 'warn', 'Live from the Tiger CAN page. Connect the scanner on the page  and the dash starts by itself.'); }
+  else { source = new VgateSource(setStatus); setStatus('Not connected', 'warn', navigator.bluetooth ? 'Turn the ignition on, then tap Connect and pick your Vgate (IOS-Vlink).' : 'Bluetooth only works when this dash is opened in the Bluefy browser on your iPhone.'); }
+}
+
+const fresh = (k, ms) => sig[k] && performance.now() - sig[k].at < ms;
+const val = k => sig[k] ? sig[k].v : null;
+function text(id, s) { const e = $(id); if (e.textContent !== s) e.textContent = s; }
+function cls(id, c, on) { $(id).classList.toggle(c, !!on); }
+
+function draw() {
+  const now = performance.now(), live = SET.src !== 'demo';
+  const staleMs = live ? 3000 : 1000;
+  // speed, rpm, gear
+  const kmh = val('kmh'), rpm = val('rpm'), gear = val('gear');
+  if (kmh != null) text('spd', String(Math.round(SET.imp ? kmh * 0.621371 : kmh)));
+  if (rpm != null) {
+    text('rpm', (Math.round(rpm / 50) * 50).toLocaleString('en-US'));
+    const lit = Math.round(Math.min(1, rpm / TACH_MAX) * NSEG);
+    if (lit !== litNow) { litNow = lit; segs.forEach((el, i) => el.classList.toggle('on', i < lit)); }
+    document.body.classList.toggle('shift', rpm >= SET.shift && fresh('rpm', staleMs));
+  }
+  if (gear != null) { text('gear', gear === 0 ? 'N' : String(gear)); cls('gearBox', 'n', gear === 0); }
+  cls('spd', 'stale', !fresh('kmh', staleMs)); cls('rpm', 'stale', !fresh('rpm', staleMs)); cls('gear', 'stale', !fresh('gear', staleMs));
+  // trip, from dash speed while it is fresh
+  const dt = (now - lastTripAt) / 3600000; lastTripAt = now;
+  if (kmh != null && fresh('kmh', staleMs) && dt < 1 / 3600) { trip += kmh * dt; }
+  text('trip', (SET.imp ? trip * 0.621371 : trip).toFixed(1));
+  // side readings
+  const c = val('coolant'), a = val('intake'), v = val('volt'), r = val('range'), dm = val('damp');
+  if (dm != null) text('damp', String(dm));
+  if (c != null) { text('cool', String(Math.round(SET.imp ? c * 9 / 5 + 32 : c))); cls('st-cool', 'hot', c >= 105); cls('st-cool', 'cold', c < 50); }
+  if (a != null) text('air', String(Math.round(SET.imp ? a * 9 / 5 + 32 : a)));
+  if (v != null) { text('volt', v.toFixed(1)); cls('st-volt', 'hot', v < 12.2); }
+  if (r != null) text('range', String(Math.round(SET.imp ? r * 0.621371 : r)));
+  for (const [id, k, ms] of [['st-cool', 'coolant', 60000], ['st-air', 'intake', 60000], ['st-volt', 'volt', 30000], ['st-range', 'range', 20000], ['st-damp', 'damp', 20000]]) cls(id, 'stale', !fresh(k, live ? ms : 5000));
+  // lamps (a lamp whose message has gone quiet goes dark rather than staying lit)
+  const lampOn = (k, ms = staleMs * 2) => fresh(k, ms) && val(k);
+  // turn signals flash on the bus; the Vgate only samples them now and then, so the lamp stays lit (and blinks)
+  // for a while after the last "on" it heard
+  const turnOn = k => sig[k] && sig[k].onAt && now - sig[k].onAt < (live ? 2500 : 900);
+  cls('l-left', 'on', turnOn('left')); cls('l-right', 'on', turnOn('right'));
+  cls('l-neutral', 'on', fresh('gear', staleMs * 2) && gear === 0);
+  cls('l-high', 'on', lampOn('high')); cls('l-fog', 'on', lampOn('fog'));
+  cls('l-brake', 'on', lampOn('brake')); cls('l-stand', 'on', lampOn('stand')); cls('l-clutch', 'on', lampOn('clutch'));
+  cls('l-cruise', 'on', lampOn('cruise')); cls('l-grips', 'on', fresh('grips', staleMs * 2) && val('grips') > 0);
+  // clock
+  const d = new Date(); text('clock', d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}));
+  if (Math.random() < .02) store.set('tigerdash.trip', String(trip));
+}
+setInterval(draw, 100);
+
+// settings sheet
+const openSheet = () => { $('sheet').classList.add('show'); hint(); };
+const closeSheet = () => $('sheet').classList.remove('show');
+$('dash').addEventListener('click', openSheet);
+$('nav').addEventListener('click', openSheet);
+$('closeBtn').addEventListener('click', closeSheet);
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+$('srcSeg').addEventListener('click', e => { const v = e.target.dataset.v; if (v && v !== SET.src) useSource(v); });
+$('themeSeg').addEventListener('click', e => { const v = e.target.dataset.v; if (v) { SET.theme = v; store.set('tigerdash.theme', v); applyLook(); } });
+$('unitSeg').addEventListener('click', e => { const v = e.target.dataset.v; if (v) { store.set('tigercan.units', v); applyLook(); } });
+$('splitSeg').addEventListener('click', e => { const v = e.target.dataset.v; if (v) { SET.split = v; store.set('tigerdash.split', v); applyLook(); } });
+$('redIn').addEventListener('change', e => { const n = +e.target.value; if (n >= 5000 && n <= 12000) { SET.red = n; store.set('tigerdash.red', n); } applyLook(); });
+$('shiftIn').addEventListener('change', e => { const n = +e.target.value; if (n >= 3000 && n <= 12000) { SET.shift = n; store.set('tigerdash.shift', n); } applyLook(); });
+$('tripBtn').addEventListener('click', () => { trip = 0; store.set('tigerdash.trip', '0'); });
+$('connectBtn').addEventListener('click', async () => {
+  if (SET.src !== 'vgate') return;
+  if (source) source.stop();
+  source = new VgateSource(setStatus);
+  $('connectBtn').disabled = true;
+  try { await source.start(); closeSheet(); } catch (e) { setStatus('Not connected', 'warn', errText(e)); }
+  finally { $('connectBtn').disabled = false; }
+});
+
+// keep the screen on while the dash is showing, where the browser allows it
+let lock = null;
+async function keepAwake() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {} }
+addEventListener('pointerdown', keepAwake, {once: true});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+
+let hintTimer;
+function hint() { clearTimeout(hintTimer); $('hint').style.opacity = 0; store.set('tigerdash.hinted', '1'); }
+if (store.get('tigerdash.hinted', '')) $('hint').style.display = 'none'; else hintTimer = setTimeout(hint, 4000); // shown once, the first time only
+
+applyLook();
+if (EMBED) { const b = $('srcSeg').querySelector('[data-v="vgate"]'); b.dataset.v = 'page'; b.textContent = 'Live from the page'; }
+useSource(EMBED ? (store.get('tigerdash.embedSrc', 'page') === 'demo' ? 'demo' : 'page') : SET.src === 'vgate' ? 'vgate' : 'demo');
+window.__dash = {decode, sig, put, Elm, VgateSource, DemoSource, useSource, SET,
+  // the page calls these: feed() for each bus message, put() for battery, coolant and intake air
+  feed(id, d) { if (SET.src !== 'page') return; decode(id, d); if (!pageHeard++) setStatus('Live', 'live', 'Live from the Tiger CAN page.'); },
+  put(k, v) { if (SET.src === 'page') put(k, v); }};
+}
+</script>
+</body>
+</html>
