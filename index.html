@@ -368,8 +368,8 @@ const ADDR_LIST = [
     ['567', 'byte 1, bits 0-1 / 2-3 / 6-7', 'Joystick left / joystick right / home button'],
     ['567', 'byte 2, bits 0-1 / 6-7', 'Joystick up / joystick down'],
     ['567', 'byte 2, bits 4-5', 'High beam switch held'],
-    ['567', 'byte 2, bits 2-3', 'Indicator cancel pressed, likely: 55 to 59 in all three cancel presses across two runs (Jan 1); it reads pressed for a few seconds'],
-    ['567', 'byte 0, bits 4-5', 'Left indicator switch pushed, likely: 55 to 65 for under half a second as the indicator goes on (Jan 1)'],
+    ['567', 'byte 2, bits 2-3', 'Indicator cancel pressed: 55 to 59 with every cancel press, 5 of 5 across three runs, confirmed in the fast cube test (Jan 1)'],
+    ['567', 'byte 0, bits 4-5', 'Left indicator switch pushed: 55 to 65 for under a second as the indicator goes on, confirmed in the fast cube test (Jan 1)'],
     ['567', 'byte 3, bits 4-5', 'Mode button'],
     ['501', 'byte 0', 'Button being pressed: 01 up, 02 down, 04 joystick in, 08 home, 10 mode'],
     ['570', 'byte 1', '08 clutch pulled in, 40 either brake on'],
@@ -1777,7 +1777,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['sit', 'Sit on the bike', 'Sit on the bike and stay still', 'Get off the bike', 12, 1, 'analog'],
   ['joyin', 'Joystick press', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 1, 'e4', 'Stay on the main dash screen and keep still'],
   ['damping', 'Damping', '', '', 0, 1, 'bus', '', [], 'Damping mode'],
-  ['cancel', 'Indicator cancel', '', '', 0, 0, 'bus', '', [], 'Indicator cancel'],
+  ['cancel', 'Indicator cancel', '', '', 0, 1, 'bus', '', [], 'Indicator cancel'],
   ['cancelc7', 'Indicator cancel, chassis computer', 'Press the indicator cancel button once', 'Leave it', 8, 1, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
   ['seat', 'Heated seat levels', '', '', 0, 1, 'bus', '', [], 'Heated seat levels'],
   ['seatc7', 'Heated seat, chassis computer', 'Press the heated seat button once', 'Turn the seat heat off', 12, 1, 'wide', 'Check the seat heat is off, then keep still', []],
@@ -1821,7 +1821,7 @@ function fillTestLists() {
   $('gFull').style.display = all ? '' : 'none';
 }
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
-const ONE_TO_FIND = ['Indicator cancel', 'Cruise Set button', 'Cruise Reset button', 'Start button'];
+const ONE_TO_FIND = [ 'Cruise Set button', 'Cruise Reset button', 'Start button'];
 $('showKnown').onchange = fillTestLists;
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
