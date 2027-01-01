@@ -394,7 +394,7 @@ const ADDR_LIST = [
   ]],
   ['Not found yet', [
     ['?', '', 'Horn'],
-    ['?', '', 'Cruise control buttons'],
+    ['?', '', 'Cruise control buttons: not in the chassis computer\'s on/off block (Jan 1); likely in 567 or 569 from the switch cube. The Cruise button single test in Test one thing watches 500 to 57F for it'],
     ['?', '', 'Kill switch and start button (single tests now in the list)'],
     ['?', '', 'Fog light button press (only the lights-on state in 501)'],
     ['600-6FF', '', 'Tyre pressures, where TigerTool hears them; not seen through your plug yet. On keyless bikes like yours the chassis computer holds the tyre system'],
@@ -1248,6 +1248,7 @@ const ONE_ONLY_STEPS = [
   {name: 'Sidestand', kind: 'toggle', go: 'With the bike on its centre stand or held upright, fold the sidestand up', end: 'Put the sidestand back down'},
   {name: 'Kill switch', kind: 'toggle', go: 'With the engine off, move the kill switch to stop', end: 'Move the kill switch back to run'},
   {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
+  {name: 'Cruise button', kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Cruise on/off press ${n} (cruise ${n === 1 ? 'on' : 'off'})`, kind: 'once', go: `Press the cruise control on/off button once, to switch cruise ${n === 1 ? 'on' : 'off'}`, end: 'Hands off'}))},
   {name: 'Start button', kind: 'press', go: 'In neutral, press the start button and let the engine start', end: 'Let go of the start button. Leaving it idling or switching it off are both fine'},
 ];
 const G = {on: false, token: 0, audio: null, wake: null, voice: false};
@@ -1678,16 +1679,15 @@ $('scanBtn').onclick = async () => {
 const IW = {on: false, stop: false};
 // Guided switch tests: one rider action each; the page only listens (read questions to the chassis computer)
 const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from the bike's own messages?]
-  ['horn', 'Horn', 'Press and hold the horn', 'Let go of the horn', 10],
-  ['kill', 'Kill switch (also shows the fuel pump priming)', 'Move the kill switch to STOP', 'Move it back to RUN', 8],
+  ['horn', 'Horn', 'Press and hold the horn', 'Let go of the horn', 10, 0, '', '', [0xE021]],
+  ['kill', 'Kill switch (also shows the fuel pump priming)', 'Move the kill switch to STOP', 'Move it back to RUN', 8, 0, '', 'Kill switch on RUN, then keep still', [0xE001, 0xE020]],
   ['squat', 'Push the back down (ride height)', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 0, 'analog'],
   ['sit', 'Sit on the bike (ride height)', 'Sit on the bike and stay still', 'Get off the bike', 12, 0, 'analog'],
   ['damping', 'Suspension damping (comfort, normal, sport)', 'On the dash, change the suspension damping one step (for example normal to sport)', 'Change it back to where it was', 20, 0, 'analog'],
-  ['cruise', 'Cruise control on/off button', 'Press the cruise control on/off button once', 'Press it once more to switch cruise off', 8],
-  ['cancel', 'Indicator cancel button', 'With the left indicator already on, press the cancel button once', 'Leave it', 8],
+  ['cancel', 'Indicator cancel button', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
   ['seat', 'Heated seat button', 'Press the heated seat button once', 'Leave it', 8],
-  ['screenup', 'Windscreen up (button and motor)', 'With the screen all the way down, hold the screen button to raise it until it stops at the top', 'Let go of the button', 12],
-  ['screendown', 'Windscreen down (button and motor)', 'With the screen all the way up, hold the screen button to lower it until it stops at the bottom', 'Let go of the button', 12],
+  ['screenup', 'Windscreen up (button and motor)', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 0, '', 'Lower the screen all the way first, then keep still', [0xE009]],
+  ['screendown', 'Windscreen down (button and motor)', 'Hold the screen button to lower it until it stops at the bottom', 'Let go of the button', 12, 0, '', 'Raise the screen all the way first, then keep still', [0xE008]],
   ['left', 'Left indicator', 'Switch the left indicator on', 'Cancel the indicator', 8, 1],
   ['right', 'Right indicator', 'Switch the right indicator on', 'Cancel the indicator', 8, 1],
   ['hazard', 'Hazard lights', 'Switch the hazard lights on', 'Switch the hazard lights off', 8, 1],
@@ -1698,6 +1698,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['front', 'Front brake lever', 'Pull and hold the front brake lever', 'Let go of the lever', 10, 1],
   ['rear', 'Rear brake pedal', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch lever', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
+  ['cruise', 'Cruise control on/off button (not in the chassis block; use Cruise button in Test one thing, which watches the bike messages)', 'Press the cruise control on/off button once', 'Press it once more to switch cruise off', 8, 1],
   ['stand', 'Sidestand (wired to the engine computer, so the chassis block should not change)', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
@@ -1711,7 +1712,7 @@ $('rideWatchBtn').onclick = () => { if (IW.on) { IW.stop = true; return; } watch
 $('testBtn').onclick = () => {
   if (IW.on) { IW.stop = true; return; }
   const a = TEST_ACTS.find(x => x[0] === $('testAct').value); if (!a) return;
-  watchRun({to: 'C7', fast: !a[6], dids: a[6] === 'wide' ? WIDE_DIDS : a[6] === 'analog' ? ANALOG_DIDS : null, name: a[1], steps: [['still', 'Stay still, don\'t touch anything', 10], ['now', 'NOW: ' + a[2] + (/hold/i.test(a[2]) ? ' (keep holding)' : ''), a[4]], ['after', a[3], 6]]});
+  watchRun({to: 'C7', fast: !a[6], dids: a[6] === 'wide' ? WIDE_DIDS : a[6] === 'analog' ? ANALOG_DIDS : null, name: a[1], expect: a[8] || [], steps: [['still', a[7] ? a[7] + ' (the test starts in 15 s)' : 'Stay still, don\'t touch anything', a[7] ? 15 : 10], ['now', 'NOW: ' + a[2] + (/hold/i.test(a[2]) ? ' (keep holding)' : ''), a[4]], ['after', a[3], 6]]});
 };
 // names found so far for the chassis computer's live items (Kevin's tests, Jan 1)
 const ITEM_NAMES = {C7: {0xE000: 'all 52 on/off states', 0xE008: 'windscreen motor down, likely (on 4 s while the screen lowered)', 0xE009: 'windscreen motor up, likely (on 4 s while the screen rose; also blips on at the end of the down run)', 0xE00A: 'left indicator, likely a lamp output', 0xE00B: 'left indicator, likely a lamp output', 0xE00E: 'right indicator, likely a lamp output', 0xE00F: 'right indicator, likely a lamp output', 0xE001: 'fuel pump, likely (2 s on when the kill switch goes to RUN)', 0xE020: 'fuel pump, likely (2 s on when the kill switch goes to RUN)', 0xE021: 'horn', 0xE02B: 'toggles by itself, not yet known'}};
@@ -1745,7 +1746,7 @@ async function watchRun(opts) {
           const end = Date.now() + secs * 1000;
           const col = {still: '#ffffff', now: '#ffd60a', after: '#30d158'}[key] || '#ffffff';
           banner.style.borderColor = col;
-          while (!IW.stop && Date.now() < end) { banner.innerHTML = `<div style="color:${col}">${esc(text)}</div><div style="color:${col};font-size:2.6em;font-weight:800;margin-top:6px">${Math.ceil((end - Date.now()) / 1000)} s</div>`; await sleep(200); }
+          while (!IW.stop && Date.now() < end) { banner.innerHTML = `<div style="color:${col}">${esc(text)}</div><div style="color:${col};font-size:2.6em;font-weight:800;margin-top:6px">${Math.ceil((end - Date.now()) / 1000)} s</div>` + ((opts.expect || []).length ? `<div style="color:#ffffff;font-size:.65em;font-weight:600;margin-top:6px">${opts.expect.map(d => esc(hex(d, 4) + ' ' + (ITEM_NAMES[to]?.[d] || '').split(',')[0] + ': ' + (last[d] == null ? '…' : last[d] === '00' ? 'off' : 'on'))).join('<br>')}</div>` : ''); await sleep(200); }
         }
         if (!IW.stop) phase.name = 'done'; IW.stop = true;
       })();
@@ -1759,6 +1760,7 @@ async function watchRun(opts) {
           if (last[did] != null && last[did] !== k) { changed.set(did, (changed.get(did) || 0) + 1); (at[did] = at[did] || []).push(phase.name); logLine(`# WATCH ${to} 22 ${hex(did, 4)}: ${k} (from E000)`); }
           last[did] = k;
         });
+        if (rounds === 0 && opts && opts.steps) logLine('# TEST START STATE: ' + Object.entries(ITEM_NAMES[to] || {}).filter(([d]) => +d !== 0xE000 && last[+d] != null).map(([d, n]) => `${hex(+d, 4)} ${n.split(',')[0]} ${last[+d] === '00' ? 'off' : 'on'}`).join('; '));
         rounds++;
         if (rounds % 5 === 0) show(`Watching the chassis computer's on/off block, fast: ${rounds} reads, about ${(rounds / Math.max(1, (Date.now() - t0) / 1000)).toFixed(1)} a second, ${changed.size} changing. Tap Stop watching when you're done.`);
         await sleep(20);
