@@ -409,7 +409,7 @@ const ADDR_LIST = [
     ['570', 'byte 0', 'Throttle the engine is using (about 1 at idle, 100-150 cruising; stays open under cruise)'],
     ['530', 'bytes 6-7', 'Twist grip, the rider\'s hand: bytes 6-7 low byte first, shifted right 5 (0 at idle and under cruise). Cruise bits sit below it'],
     ['274', 'bytes 0-1', 'Lean angle: low byte first, minus 32768, times 180/32768 = degrees, left is minus. Reads 0 until the bike has moved after switch-on'],
-    ['276', 'bytes 0-1 / 2-3 / 4-5', 'Accelerometer forward / sideways / up, low byte first minus 2048, about 387 per g'],
+    ['276', 'bytes 0-1 / 2-3 / 4-5', 'Accelerometer forward / sideways / up, low byte first minus 2048, about 387 per g. Tilt from it confirmed parked (Jan 1): about -1 upright, -8 to -9 degrees on the sidestand. Shown on the dash as Lean when the bike hasn\'t moved'],
     ['504', 'bytes 0-5', 'Tyre sensors: front pressure, front temperature, rear pressure, rear temperature, front status, rear status (42 no signal, 02 OK). Pressure 0.2 psi per count (35-37 psi on the Jan 1 ride, in the dash\'s 35-40 range); temperature raw minus 50 = °C (21-22 °C at the first wake on a 70 °F day, Jan 1)'],
     ['530', 'byte 6, bits 01 / 02', 'Cruise on (the dash lamp, lit by the first Set press with the kill switch on RUN) / cruise set (Jan 1; the Dec 9 ride shows 0B while cruising, 09 after). Shown on the dash'],
     ['569', 'byte 2, top bit', 'Cruise control engaged (seen on steady highway stretches; matches 530 byte 6 bit 02)'],
@@ -463,7 +463,7 @@ const ADDR_LIST = [
 const PROTECTED = new Set([0x591, 0x603, 0x602, 0x604]);
 const DASH_IDS = [0x518, 0x540, 0x208, 0x500];
 // what the Tiger dash shows: speed and rpm (518) between each of the others; 550 range, 569 cruise and 500 damping every 4th round
-const DASH_ROUND = [0x518, 0x540, 0x518, 0x501, 0x518, 0x570, 0x518, 0x555], DASH_DWELL = {0x518: 160, 0x570: 160, 0x501: 260};
+const DASH_ROUND = [0x518, 0x540, 0x518, 0x501, 0x518, 0x570, 0x518, 0x555], DASH_DWELL = {0x518: 160, 0x570: 160, 0x501: 260, 0x274: 150, 0x276: 150};
 
 // Units: metric or imperial, remembered on this phone between visits
 const UNITS = {get imp() { try { return localStorage.getItem('tigercan.units') !== 'metric'; } catch (e) { return true; } }};
@@ -1263,7 +1263,7 @@ async function watch(forced) {
   S.watchMode = mode;
   let plan;
   if (mode === 'guided') plan = guidedPlan;
-  else if (mode === 'dash') { let n = 0; plan = () => [...DASH_ROUND, ...(n++ % 4 === 0 ? [0x550, 0x569, 0x500, 0x530] : [])].map(id => ({f: {id}, ms: DASH_DWELL[id] || 450})); }
+  else if (mode === 'dash') { let n = 0; plan = () => { const k = n++; return [...DASH_ROUND, ...(k % 2 === 0 ? [0x274, 0x276] : []), ...(k % 4 === 0 ? [0x550, 0x569, 0x500, 0x530] : [])].map(id => ({f: {id}, ms: DASH_DWELL[id] || 450})); }; }
   else if (mode === 'one') {
     const id = parseInt($('oneId').value, 16);
     if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }

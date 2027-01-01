@@ -81,7 +81,7 @@ body.shift .arc .seg.on{fill:var(--accent);animation:blink .16s steps(2) infinit
 .side b em{font-style:normal;font-size:.45em;color:var(--dim);margin-left:.15em}
 
 /* bottom tiles */
-.tiles{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);margin:0 -3cqw;padding:0 3cqw}
+.tiles{display:grid;grid-template-columns:repeat(6,1fr);border-top:1px solid var(--line);margin:0 -3cqw;padding:0 3cqw}
 .tile{display:grid;gap:.6cqh;align-content:center;line-height:1.1;padding:1.6cqh 1.8cqw 2cqh;border-left:1px solid var(--line)}
 .tile:first-child{border-left:0;padding-left:0}
 .tile span{font-size:min(3cqh,1.9cqw);color:var(--dim)}
@@ -176,6 +176,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
       <div class="tile" id="st-air"><span>Air in</span><b><i id="air">--</i><em id="airU">°F</em></b></div>
       <div class="tile" id="st-volt"><span>Battery</span><b><i id="volt">--</i><em>V</em></b></div>
       <div class="tile" id="st-range"><span>Range</span><b><i id="range">--</i><em id="rangeU">mi</em></b></div>
+      <div class="tile" id="st-lean"><span>Lean</span><b><i id="lean">--</i><em id="leanU">°</em></b></div>
       <div class="tile" id="st-damp"><span>Damping</span><b><i id="damp">--</i><em id="dampU"></em></b></div>
       <div class="tile" id="st-trip"><span>Trip</span><b><i id="trip">0.0</i><em id="tripU">mi</em></b></div>
     </div>
@@ -247,6 +248,8 @@ function decode(id, d) {
     case 0x500: if (d.length >= 8) { put('brake', !!(d[7] & 4)); put('damp', d[1]); } break; // byte 1: suspension damping setting (Kevin's test, 1 Jan 2027)
     case 0x550: if (d.length >= 3) put('range', le16(d, 1)); break;             // km to empty
     case 0x569: if (d.length >= 3) put('cruise', !!(d[2] & 0x80)); break;        // cruise engaged
+    case 0x274: if (d.length >= 2) put('lean', (le16(d, 0) - 32768) * 180 / 32768); break; // lean angle, left minus; 0 until the bike has moved since switch-on
+    case 0x276: if (d.length >= 6) put('tilt', Math.atan2(le16(d, 2) - 2048, le16(d, 4) - 2048) * 180 / Math.PI); break; // tilt from the accelerometer (Kevin's lean test, 1 Jan 2027)
     case 0x530: if (d.length >= 7) { put('cruiseArm', !!(d[6] & 1)); put('cruiseSet', !!(d[6] & 2)); } break; // byte 6: 01 cruise on (lamp), 02 cruise set (Kevin's tests, 1 Jan 2027)
   }
 }
@@ -370,7 +373,7 @@ class BleTransport {
 // The Vgate can't keep up with the whole bus, so it listens to one message at a time, briefly, in turn.
 // Speed and rpm (518) come round every other step. Dwell times are from Kevin's logs: 518 and 570 repeat about
 // every 45 ms, 501 every 190 ms, 540, 550, 555 and 569 every 380 ms.
-const DWELL = {0x518: 160, 0x570: 160, 0x501: 260, 0x540: 450, 0x555: 450, 0x550: 450, 0x569: 450, 0x530: 450};
+const DWELL = {0x518: 160, 0x570: 160, 0x501: 260, 0x540: 450, 0x555: 450, 0x550: 450, 0x569: 450, 0x530: 450, 0x274: 150, 0x276: 150};
 const ROUND = [0x518, 0x540, 0x518, 0x501, 0x518, 0x570, 0x518, 0x555];
 class VgateSource {
   constructor(status) { this.status = status; this.run = 0; this.tr = null; this.elm = null; }
@@ -390,7 +393,7 @@ class VgateSource {
     let n = 0, nextV = 0, nextEng = 0;
     while (this.live(run)) {
       try {
-        const plan = n % 4 === 0 ? [...ROUND, 0x550, 0x569, 0x530] : ROUND; n++;
+        const plan = [...ROUND, ...(n % 2 === 0 ? [0x274, 0x276] : []), ...(n % 4 === 0 ? [0x550, 0x569, 0x530] : [])]; n++;
         for (const id of plan) {
           if (!this.live(run)) return;
           const {ended} = await this.elm.listen(id);
@@ -612,12 +615,13 @@ function draw() {
   text('trip', (SET.imp ? trip * 0.621371 : trip).toFixed(1));
   // side readings
   const c = val('coolant'), a = val('intake'), v = val('volt'), r = val('range'), dm = val('damp');
+  { const ln = val('lean'), tl = val('tilt'), use = ln != null && Math.abs(ln) > 0.05 && fresh('lean', 5000) ? ln : tl; if (use != null) { text('lean', String(Math.round(Math.abs(use)))); text('leanU', Math.round(use) === 0 ? '°' : use < 0 ? '° L' : '° R'); } }
   if (dm != null) { text('damp', String(dm)); text('dampU', DAMP_NAME[dm] || ''); } // Kevin, 1 Jan 2027: 1 comfort, 5 normal, 9 sport
   if (c != null) { text('cool', String(Math.round(SET.imp ? c * 9 / 5 + 32 : c))); cls('st-cool', 'hot', c >= 105); cls('st-cool', 'cold', c < 50); }
   if (a != null) text('air', String(Math.round(SET.imp ? a * 9 / 5 + 32 : a)));
   if (v != null) { text('volt', v.toFixed(1)); cls('st-volt', 'hot', v < 12.2); }
   if (r != null) text('range', String(Math.round(SET.imp ? r * 0.621371 : r)));
-  for (const [id, k, ms] of [['st-cool', 'coolant', 60000], ['st-air', 'intake', 60000], ['st-volt', 'volt', 30000], ['st-range', 'range', 20000], ['st-damp', 'damp', 20000]]) cls(id, 'stale', !fresh(k, live ? ms : 5000));
+  for (const [id, k, ms] of [['st-cool', 'coolant', 60000], ['st-air', 'intake', 60000], ['st-volt', 'volt', 30000], ['st-range', 'range', 20000], ['st-damp', 'damp', 20000], ['st-lean', 'tilt', 10000]]) cls(id, 'stale', !fresh(k, live ? ms : 5000));
   // lamps (a lamp whose message has gone quiet goes dark rather than staying lit)
   const lampOn = (k, ms = staleMs * 2) => fresh(k, ms) && val(k);
   // turn signals flash on the bus; the Vgate only samples them now and then, so the lamp stays lit (and blinks)
