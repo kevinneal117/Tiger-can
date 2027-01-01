@@ -178,7 +178,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
   <div class="card">
     <h2>Raw log (<span id="logCount">0</span> lines)</h2>
     <div class="row">
-      <button id="saveBtn">Save log</button>
+      <button id="saveBtn">Share log</button>
       <button id="copyBtn">Copy log</button>
       <button id="clearBtn">Clear</button>
     </div>
@@ -191,7 +191,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
   <div class="card">
     <h2>Engine computer check</h2>
     <p class="note">Asks the engine computer for its details and any stored fault codes, the same way TigerTool does. It only asks questions: it never clears codes, changes settings or unlocks anything. Ignition on; the engine can be off.</p>
-    <div class="row" style="margin-top:10px"><button class="pri" id="diagBtn" disabled>Read details and fault codes</button></div>
+    <div class="row" style="margin-top:10px"><button class="pri" id="diagBtn" disabled>Read details and fault codes</button><button class="shareLog">Share log</button></div>
     <div id="diagOut" style="margin-top:10px"></div>
   </div>
   <div class="card">
@@ -200,6 +200,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <div class="row" style="margin-top:10px"><button id="ffBtn" disabled>Freeze frame</button><button id="o2Btn" disabled>Oxygen sensor</button></div>
     <div class="row" style="margin-top:8px"><button id="tbBtn" disabled>Throttle balance</button><button id="absBtn" disabled>ABS fault codes</button></div>
     <div class="row" style="margin-top:8px"><button id="dashBtn" disabled>Dash details</button><button id="rollBtn" disabled>Find the bike's computers</button></div>
+    <div class="row" style="margin-top:8px"><button class="shareLog pri">Share log</button></div>
     <p class="note"><b>Freeze frame:</b> the engine readings saved when a fault code was stored. Ignition on. <b>Oxygen sensor:</b> engine idling and warm. <b>Throttle balance:</b> engine idling; it reads each cylinder's intake pressure for a minute, tap again to stop. <b>ABS fault codes:</b> ignition on; the ABS uses an older link that your scanner may not reach. <b>Dash details:</b> ignition on; asks the dash for its serial, odometer and service data. TigerTool unlocks the dash before reading these and this page doesn't, so some may come back locked. <b>Find the bike's computers:</b> ignition on; asks every 29-bit address in turn for its VIN and serial (read items only) and lists each computer that answers. Takes about a minute. It's how to find out whether the chassis computer, which runs the switches, lights, suspension and tyre sensors, answers at the plug.</p>
     <div id="moreOut" style="margin-top:10px"></div>
   </div>
@@ -210,7 +211,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
       <select id="scanRange" aria-label="Which items"><option value="0102">01xx and 02xx (engine readings)</option><option value="F1">F1xx (identity items)</option><option value="00">00xx (older style items)</option><option value="all">All of these</option></select>
       <select id="scanWho" aria-label="Which computer"><option value="ecu">Engine computer</option><option value="C7">Chassis computer (C7)</option></select>
     </div>
-    <div class="row" style="margin-top:8px"><button id="scanBtn" disabled>Start the scan</button><button id="watchBtn" disabled>Watch what answered</button></div>
+    <div class="row" style="margin-top:8px"><button id="scanBtn" disabled>Start the scan</button><button id="watchBtn" disabled>Watch what answered</button><button class="shareLog pri">Share log</button></div>
     <p class="note"><b>Watch what answered:</b> after a scan, reads the items that answered over and over for up to five minutes and puts the ones that change at the top. Read questions only. Use it to find a reading: for ride height, sit on the bike or push the back down while it runs.</p>
     <div id="scanOut" style="margin-top:10px"></div>
   </div>
@@ -1761,12 +1762,17 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 });
 $('clearBtn').onclick = () => { S.log = []; dirtyLog = true; render(); };
 $('copyBtn').onclick = async () => { try { await navigator.clipboard.writeText(S.log.join('\n')); $('copyBtn').textContent = 'Copied'; } catch (e) { $('copyBtn').textContent = 'Copy failed'; } setTimeout(() => $('copyBtn').textContent = 'Copy log', 1500); };
-$('saveBtn').onclick = async () => {
-  const name = 'tiger-can-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.txt';
-  const file = new File([S.log.join('\n') + '\n'], name, {type: 'text/plain'});
+// Share the log: the phone's share sheet with the log as a .txt file; if files can't be shared, the log as text;
+// if the browser has no sharing at all, the usual download
+async function shareLog() {
+  const name = 'tiger-can-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.txt', text = S.log.join('\n') + '\n';
+  const file = new File([text], name, {type: 'text/plain'});
   try { if (navigator.canShare && navigator.canShare({files: [file]})) return await navigator.share({files: [file], title: name}); } catch (e) { if (e.name === 'AbortError') return; }
+  try { if (navigator.share) return await navigator.share({title: name, text}); } catch (e) { if (e.name === 'AbortError') return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-};
+}
+$('saveBtn').onclick = shareLog;
+for (const b of document.querySelectorAll('.shareLog')) b.onclick = shareLog;
 $('allowSend').onchange = () => { $('sendBox').style.display = $('allowSend').checked ? 'block' : 'none'; };
 let pending = null;
 $('sendBtn').onclick = () => {
