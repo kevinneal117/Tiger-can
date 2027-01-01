@@ -393,7 +393,7 @@ const ADDR_LIST = [
     ['540', 'byte 0, bit 08', 'Sidestand down (Tiger 800 finding; the Sidestand single test in Test one thing checks it). The manual says the sidestand, clutch and neutral switches are wired to the engine computer, and the chassis computer showed nothing for the sidestand on Jan 1'],
     ['540', 'byte 0, bits 01 / 04', 'Low fuel lamp / engine lamp (Tiger 800 finding)'],
     ['540', 'byte 5', 'Counter that climbs even at a stop, maybe fuel used'],
-    ['500', 'byte 1', 'Suspension damping setting, one number per step (03 in December, 06 and 07 on 1 Jan). Which end is comfort is not known yet'],
+    ['500', 'byte 1', 'Suspension damping setting, one number per step (03 in December, 06 and 07 on 1 Jan). 1 is comfort, 5 normal, 9 sport'],
     ['569', 'byte 5, top 5 bits', 'The same damping number (byte 5 divided by 8)'],
     ['569', 'byte 2, top bit', 'Cruise control engaged (seen on steady highway stretches)'],
     ['569', 'byte 6', 'Screen moving (1A to 1E during the screen step)'],
@@ -460,7 +460,7 @@ function describe(id, data) {
   if (id === 0x540) return `gear ${v.gear === 0 ? 'N' : v.gear}${v.neutral ? ', neutral' : ''}${v.stand ? ', stand down' : ''}${v.fuel ? ', fuel' : ''}${v.engine ? ', engine' : ''}`;
   if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
   if (id === 0x501) { const b = {1: 'joystick up', 2: 'joystick down', 4: 'joystick pressed', 8: 'home button', 0x10: 'mode button'}[v.btn]; return [v.left && v.right ? 'hazards on' : v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off', v.fog ? 'fog lights on' : '', b, v.grips ? 'heated grips ' + v.grips : ''].filter(Boolean).join(', '); }
-  if (id === 0x500) return `damping ${v.damp}, ` + (v.brake ? 'brake lights on' : 'brake lights off');
+  if (id === 0x500) return `damping ${v.damp}${{1: ' (comfort)', 5: ' (normal)', 9: ' (sport)'}[v.damp] || ''}, ` + (v.brake ? 'brake lights on' : 'brake lights off');
   if (id === 0x570) return [v.clutch ? 'clutch pulled in' : '', v.brake ? 'brake on' : ''].filter(Boolean).join(', ') || 'clutch out, brakes off';
   if (id === 0x555) return v.high ? 'high beam on' : 'high beam off';
   if (id === 0x567) return Object.entries({press: 'joystick pressed', left: 'joystick left', right: 'joystick right', home: 'home button', up: 'joystick up', down: 'joystick down', highSw: 'high beam switch held', mode: 'mode button'}).filter(([k]) => v[k]).map(([, t]) => t).join(', ') || 'nothing pressed';

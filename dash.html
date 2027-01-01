@@ -174,7 +174,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
       <div class="tile" id="st-air"><span>Air in</span><b><i id="air">--</i><em id="airU">°F</em></b></div>
       <div class="tile" id="st-volt"><span>Battery</span><b><i id="volt">--</i><em>V</em></b></div>
       <div class="tile" id="st-range"><span>Range</span><b><i id="range">--</i><em id="rangeU">mi</em></b></div>
-      <div class="tile" id="st-damp"><span>Damping</span><b><i id="damp">--</i></b></div>
+      <div class="tile" id="st-damp"><span>Damping</span><b><i id="damp">--</i><em id="dampU"></em></b></div>
       <div class="tile" id="st-trip"><span>Trip</span><b><i id="trip">0.0</i><em id="tripU">mi</em></b></div>
     </div>
   </section>
@@ -582,6 +582,7 @@ function useSource(kind) {
   else { source = new VgateSource(setStatus); setStatus('Not connected', 'warn', navigator.bluetooth ? 'Turn the ignition on, then tap Connect and pick your Vgate (IOS-Vlink).' : 'Bluetooth only works when this dash is opened in the Bluefy browser on your iPhone.'); }
 }
 
+const DAMP_NAME = {1: 'Comfort', 5: 'Normal', 9: 'Sport'};
 const fresh = (k, ms) => sig[k] && performance.now() - sig[k].at < ms;
 const val = k => sig[k] ? sig[k].v : null;
 function text(id, s) { const e = $(id); if (e.textContent !== s) e.textContent = s; }
@@ -607,7 +608,7 @@ function draw() {
   text('trip', (SET.imp ? trip * 0.621371 : trip).toFixed(1));
   // side readings
   const c = val('coolant'), a = val('intake'), v = val('volt'), r = val('range'), dm = val('damp');
-  if (dm != null) text('damp', String(dm));
+  if (dm != null) { text('damp', String(dm)); text('dampU', DAMP_NAME[dm] || ''); } // Kevin, 1 Jan 2027: 1 comfort, 5 normal, 9 sport
   if (c != null) { text('cool', String(Math.round(SET.imp ? c * 9 / 5 + 32 : c))); cls('st-cool', 'hot', c >= 105); cls('st-cool', 'cold', c < 50); }
   if (a != null) text('air', String(Math.round(SET.imp ? a * 9 / 5 + 32 : a)));
   if (v != null) { text('volt', v.toFixed(1)); cls('st-volt', 'hot', v < 12.2); }
