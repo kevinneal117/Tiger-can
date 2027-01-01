@@ -368,6 +368,8 @@ const ADDR_LIST = [
     ['567', 'byte 1, bits 0-1 / 2-3 / 6-7', 'Joystick left / joystick right / home button'],
     ['567', 'byte 2, bits 0-1 / 6-7', 'Joystick up / joystick down'],
     ['567', 'byte 2, bits 4-5', 'High beam switch held'],
+    ['567', 'byte 2, bits 2-3', 'Indicator cancel pressed, likely: 55 to 59 in all three cancel presses across two runs (Jan 1); it reads pressed for a few seconds'],
+    ['567', 'byte 0, bits 4-5', 'Left indicator switch pushed, likely: 55 to 65 for under half a second as the indicator goes on (Jan 1)'],
     ['567', 'byte 3, bits 4-5', 'Mode button'],
     ['501', 'byte 0', 'Button being pressed: 01 up, 02 down, 04 joystick in, 08 home, 10 mode'],
     ['570', 'byte 1', '08 clutch pulled in, 40 either brake on'],
@@ -419,7 +421,6 @@ const ADDR_LIST = [
   ['Not found yet', [
     ['?', '', 'Cruise Set and Reset buttons: nothing in 500 to 57F with the engine off (Jan 1). Retry with the engine running'],
     ['?', '', 'Start button, horn switch (the horn output is C7 E021)'],
-    ['?', '', 'Indicator cancel press: not in the chassis computer (only the lamps stopping shows). The Indicator cancel test watches 500 to 57F, the switch cube is 567'],
     ['?', '', 'Preload motor and its calibration sweep (the Ride watch catches it at switch-on)'],
     ['?', '', 'Cooling fan (needs the engine idling), odometer'],
     ['?', '', 'Fog light button press (only the lights-on state in 501)'],
