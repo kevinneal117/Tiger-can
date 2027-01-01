@@ -98,6 +98,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
         <div class="rpmbar"><i id="rpmbar"></i></div>
         <div class="big"><span id="spd">–</span> <span class="unit" id="spdU">mph</span></div>
         <div class="note"><span id="kmh">–</span> <span id="spd2U">km/h</span> · battery <span id="volt">–</span></div>
+        <div class="big" style="font-size:1.3em">Damping <span id="damp">–</span></div>
       </div>
     </div>
     <div class="lamps">
@@ -123,7 +124,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <h2>What to watch</h2>
     <div class="row">
       <select id="mode" aria-label="What to watch">
-        <option value="dash">Dash messages (518, 540, 208)</option>
+        <option value="dash">Dash messages (518, 540, 208, 500)</option>
         <option value="one">One message ID</option>
         <option value="discover">Discover all IDs on the bus</option>
         <option value="sweep">Cycle through every ID found</option>
@@ -341,7 +342,8 @@ const KNOWN = {
   // found in Kevin's guided test of 9 Dec 2026, engine off; both rounds agree
   // byte 0: buttons (01 joystick up, 02 down, 04 pressed in, 08 home, 10 mode); byte 1: lamps (04 left, 08 right, 0C hazards, 10 fog lights on); byte 4 top bits: heated grips
   0x501: {name: 'Buttons, turn signals, fog lights, heated grips', decode: d => d.length >= 5 ? {btn: d[0], left: !!(d[1] & 4), right: !!(d[1] & 8), fog: !!(d[1] & 0x10), grips: d[4] >> 5} : null},
-  0x500: {name: 'Brake lights (byte 7)', decode: d => d.length >= 8 ? {brake: !!(d[7] & 4)} : null},
+  // byte 1: suspension damping setting (Kevin's Damping test, 1 Jan 2027: 06 -> 07 on one step and back; 03 in every December log). 569 byte 5 carries the same number times 8
+  0x500: {name: 'Damping setting (byte 1), brake lights (byte 7)', decode: d => d.length >= 8 ? {damp: d[1], brake: !!(d[7] & 4)} : null},
   0x570: {name: 'Clutch and brake switches (byte 1)', decode: d => d.length >= 2 ? {clutch: !!(d[1] & 8), brake: !!(d[1] & 0x40)} : null},
   0x555: {name: 'High beam lamp', decode: d => d.length >= 1 ? {high: !!(d[0] & 1)} : null},
   // left switch cube: two bits per control, 01 = let go, 10 = pressed
@@ -386,6 +388,8 @@ const ADDR_LIST = [
     ['540', 'byte 0, bit 08', 'Sidestand down (Tiger 800 finding; the Sidestand single test in Test one thing checks it). The manual says the sidestand, clutch and neutral switches are wired to the engine computer, and the chassis computer showed nothing for the sidestand on Jan 1'],
     ['540', 'byte 0, bits 01 / 04', 'Low fuel lamp / engine lamp (Tiger 800 finding)'],
     ['540', 'byte 5', 'Counter that climbs even at a stop, maybe fuel used'],
+    ['500', 'byte 1', 'Suspension damping setting, one number per step (03 in December, 06 and 07 on 1 Jan). Which end is comfort is not known yet'],
+    ['569', 'byte 5, top 5 bits', 'The same damping number (byte 5 divided by 8)'],
     ['569', 'byte 2, top bit', 'Cruise control engaged (seen on steady highway stretches)'],
     ['569', 'byte 6', 'Screen moving (1A to 1E during the screen step)'],
     ['530', 'byte 7', 'Twist grip position while riding'],
@@ -414,7 +418,7 @@ const ADDR_LIST = [
   ]],
 ];
 const PROTECTED = new Set([0x591, 0x603, 0x602, 0x604]);
-const DASH_IDS = [0x518, 0x540, 0x208];
+const DASH_IDS = [0x518, 0x540, 0x208, 0x500];
 
 // Units: metric or imperial, remembered on this phone between visits
 const UNITS = {get imp() { try { return localStorage.getItem('tigercan.units') !== 'metric'; } catch (e) { return true; } }};
@@ -449,7 +453,7 @@ function describe(id, data) {
   if (id === 0x540) return `gear ${v.gear === 0 ? 'N' : v.gear}${v.neutral ? ', neutral' : ''}${v.stand ? ', stand down' : ''}${v.fuel ? ', fuel' : ''}${v.engine ? ', engine' : ''}`;
   if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
   if (id === 0x501) { const b = {1: 'joystick up', 2: 'joystick down', 4: 'joystick pressed', 8: 'home button', 0x10: 'mode button'}[v.btn]; return [v.left && v.right ? 'hazards on' : v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off', v.fog ? 'fog lights on' : '', b, v.grips ? 'heated grips ' + v.grips : ''].filter(Boolean).join(', '); }
-  if (id === 0x500) return v.brake ? 'brake lights on' : 'brake lights off';
+  if (id === 0x500) return `damping ${v.damp}, ` + (v.brake ? 'brake lights on' : 'brake lights off');
   if (id === 0x570) return [v.clutch ? 'clutch pulled in' : '', v.brake ? 'brake on' : ''].filter(Boolean).join(', ') || 'clutch out, brakes off';
   if (id === 0x555) return v.high ? 'high beam on' : 'high beam off';
   if (id === 0x567) return Object.entries({press: 'joystick pressed', left: 'joystick left', right: 'joystick right', home: 'home button', up: 'joystick up', down: 'joystick down', highSw: 'high beam switch held', mode: 'mode button'}).filter(([k]) => v[k]).map(([, t]) => t).join(', ') || 'nothing pressed';
@@ -849,6 +853,7 @@ class DemoTransport {
       [0x2D0, [this.btn, 0, 0, 0]],
       [0x110, [cnt, 0x40, 0x12, 0, 0, 0, 0, 0]],
       [0x3A4, [0x5C, 0x01, 0, 0]],
+      [0x500, [0, 6 + Math.floor(t / 30) % 2, 0, 0, cnt, 1, 0, 1]],
       ...(Math.floor(t * 25) % 25 === 0 ? [[0x600, [Math.floor(t) % 2 ? 0x10 : 0x00, 0x8C, 0x3C, 0x00, 0, 0, 0, 0]]] : []),
     ];
   }
@@ -1058,6 +1063,7 @@ function onFrame(f) {
   if (f.id === 0x600 && f.data.length) (S.tpms = S.tpms || {})[f.data[0]] = {data: f.data, at: Date.now()}; // byte 0: 00 front, 10 rear (as TigerTool reads it)
   f.data.forEach((b, i) => { if (e.data[i] !== b) e.changed[i] = now; });
   e.data = f.data; e.count++; e.last = now;
+  if (f.id === 0x500 && f.data.length >= 8) S.last.damp = f.data[1];
   if (f.id === 0x518 || f.id === 0x540) { const v = KNOWN[f.id].decode(f.data); if (v) { Object.assign(S.last, v); if (f.id === 0x518) S.last.kmhAt = Date.now(); } }
   dirty = true;
 }
@@ -1067,6 +1073,7 @@ function render() {
   if (dirty) {
     dirty = false;
     const v = S.last;
+    if (v.damp != null) $('damp').textContent = v.damp;
     if (v.gear != null) $('gear').textContent = v.gear === 0 ? 'N' : v.gear;
     if (v.rpm != null) { $('rpm').textContent = Math.round(v.rpm).toLocaleString(); $('rpmbar').style.width = Math.min(100, v.rpm / 100) + '%'; }
     if (v.kmh != null) { $('spd').textContent = Math.round(uSpeed(v.kmh)); $('kmh').textContent = Math.round(UNITS.imp ? v.kmh : v.kmh * 0.621371); }
