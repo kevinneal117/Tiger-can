@@ -1720,8 +1720,8 @@ const TEST = {on: false};
 // analog-looking blocks (multi-byte values): for ride height and damping, read over and over
 // two-byte numbers found so far inside the chassis computer's number blocks (item:first byte)
 const WORD_NAMES = {C7: {'E300:22': 'ride height, likely the swingarm sensor (about 2820 at rest, 2400 pushed down, Jan 1)', 'E3FF:22': 'ride height again, in other units (about 3445 at rest, 2940 pushed down)'}};
-const ANALOG_DIDS = [0xE100, 0xE300, 0xE3FF, 0xE200, 0xE401, 0xE402, 0xE403, 0xEF00];
-const WIDE_DIDS = [0xE000, 0xE100, 0xE200, 0xE300, 0xE401, 0xE402, 0xE403, 0xE501, 0xE601, 0xE701, 0xE702, 0xE703, 0xE800, 0xE802, 0xE900, 0xEF00, 0xEF01, 0xEF02, 0xEF03, 0xF301, 0xF302, 0xF303];
+const ANALOG_DIDS = [0xE100, 0xE300, 0xE3FF, 0xE200, 0xE401, 0xE402, 0xE403]; // EF00 left out: it is a counter
+const WIDE_DIDS = [0xE000, 0xE100, 0xE200, 0xE300, 0xE401, 0xE402, 0xE403, 0xE501, 0xE601, 0xE701, 0xE702, 0xE703, 0xE800, 0xE802, 0xE900, 0xEF01, 0xEF02, 0xEF03, 0xF301, 0xF302, 0xF303];
 $('testAct').innerHTML = '<optgroup label="Not found yet">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup><optgroup label="Already known from the bike\'s messages (optional)">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)} (known)</option>`).join('') + '</optgroup>';
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
 $('rideWatchBtn').onclick = () => { if (IW.on) { IW.stop = true; return; } watchRun({to: 'C7', fast: false, dids: WIDE_DIDS.slice(1).flatMap(d => [0xE000, d]), maxMs: 1800000}); }; // the on/off block (motor outputs) is read between every other item
