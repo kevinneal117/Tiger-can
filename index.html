@@ -370,7 +370,7 @@ const ADDR_LIST = [
     ['D6', '29-bit, 18DAF1D6', 'Engine computer: answers the Diag tab and the engine values (coolant, intake air, throttle, volts). Answers the standard OBD questions only, not Triumph\'s own read items'],
     ['C7', '29-bit, 18DAF1C7', 'Chassis computer with the semi-active suspension (TSAS) software: switches, lights, suspension and tyre sensors live here. Answers read items 22 F1xx (part numbers, software, TSAS calibration); VIN blank'],
     ['C7 02xx', 'read items', 'Settings (one-byte flags); 0214 / 0215 likely the front / rear tyre sensor IDs'],
-    ['C7 E0xx', 'read items, live', 'On/off states: E001 to E034 one byte each, E000 all 52 at once (byte n is item E0 n+1). E00A and E00B went to 01 when the left indicator came on (Jan 1). E02B changes by itself'],
+    ['C7 E0xx', 'read items, live', 'On/off states: E001 to E034 one byte each, E000 all 52 at once (byte n is item E0 n+1). E00A and E00B are 01 while the left indicator is on, E00E and E00F while the right one is on (Jan 1; likely front and rear lamps). E02B changes by itself, maybe with the indicators'],
     ['C7 E1xx-E9xx, EFxx, F2xx, F3xx', 'read items', 'Found Jan 1. E100 four-byte values; E3xx long stored blocks; EF00 may be the odometer. Not decoded yet'],
   ]],
   ['Likely, not confirmed yet', [
@@ -1665,7 +1665,7 @@ $('scanBtn').onclick = async () => {
 // Watch what answered: the items the last scan found, read again and again (22 xxxx only), changes first
 const IW = {on: false, stop: false};
 // names found so far for the chassis computer's live items (Kevin's tests, Jan 1)
-const ITEM_NAMES = {C7: {0xE000: 'all 52 on/off states', 0xE00A: 'on with the left indicator', 0xE00B: 'on with the left indicator', 0xE02B: 'changes by itself'}};
+const ITEM_NAMES = {C7: {0xE000: 'all 52 on/off states', 0xE00A: 'left indicator', 0xE00B: 'left indicator', 0xE00E: 'right indicator', 0xE00F: 'right indicator', 0xE02B: 'changes by itself, maybe with the indicators'}};
 $('watchBtn').onclick = async () => {
   if (IW.on) { IW.stop = true; $('watchBtn').textContent = 'Stopping…'; return; }
   if (!S.elm || MORE.busy || !SCAN.last?.to) return;
