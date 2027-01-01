@@ -1697,6 +1697,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['kill', 'Kill switch (also shows the fuel pump priming)', 'Move the kill switch to STOP', 'Move it back to RUN', 8, 0, '', 'Kill switch on RUN, then keep still', [0xE001, 0xE020]],
   ['squat', 'Push the back down (ride height)', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 0, 'analog'],
   ['sit', 'Sit on the bike (ride height)', 'Sit on the bike and stay still', 'Get off the bike', 12, 0, 'analog'],
+  ['joyin', 'Joystick press (checks whether E403 byte 4 follows the joystick)', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 0, 'e4', 'Stay on the main dash screen and keep still'],
   ['damping', 'Suspension damping (9 steps; nothing found in the chassis computer on Jan 1, so use Damping mode in Test one thing)', 'On the dash, move the suspension damping one step either way', 'Change it back to where it was', 20, 0, 'e4', '', [], 15],
   ['cancel', 'Indicator cancel button', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
   ['seat', 'Heated seat button (watches every chassis range, since the seat is not in the on/off block)', 'Press the heated seat button once, so the seat heat symbol comes on', 'Press it until the seat heat is off again', 15, 0, 'wide', 'Check the seat heat is off, then keep still'],
