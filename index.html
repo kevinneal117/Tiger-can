@@ -189,6 +189,13 @@ button.big{min-height:64px;font-size:18px;width:100%}
 <!-- SETTINGS / SEND -->
 <section class="tab" id="tab-diag">
   <div class="card">
+    <h2>Switch test</h2>
+    <div class="row"><select id="testAct" aria-label="Which test"></select><button id="testBtn" class="pri" disabled>Start</button><button class="shareLog">Share log</button></div>
+    <div id="testBanner" style="display:none;margin-top:10px;padding:16px;border-radius:12px;background:#000;color:#fff;border:3px solid #fff;font-size:1.5em;font-weight:700;line-height:1.3;text-align:center"></div>
+    <div id="testOut" style="margin-top:10px"></div>
+    <details style="margin-top:8px"><summary>About this test</summary><p class="note">Pick one thing, tap Start and follow the screen. It listens only. The start button isn't in the list because pressing it cranks the engine.</p></details>
+  </div>
+  <div class="card">
     <h2>Engine computer check</h2>
     <p class="note">Asks the engine computer for its details and any stored fault codes, the same way TigerTool does. It only asks questions: it never clears codes, changes settings or unlocks anything. Ignition on; the engine can be off.</p>
     <div class="row" style="margin-top:10px"><button class="pri" id="diagBtn" disabled>Read details and fault codes</button><button class="shareLog">Share log</button></div>
@@ -213,12 +220,8 @@ button.big{min-height:64px;font-size:18px;width:100%}
       <select id="scanWho" aria-label="Which computer"><option value="ecu">Engine computer</option><option value="C7">Chassis computer (C7)</option></select>
     </div>
     <div class="row" style="margin-top:8px"><button id="scanBtn" disabled>Start the scan</button><button id="watchBtn" disabled>Watch what answered</button><label style="display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="watchFast"> Fast: chassis on/off block only</label><button class="shareLog pri">Share log</button></div>
-    <h2 style="margin-top:14px">Guided switch test</h2>
-    <p class="note">One action per test. The list starts with what isn't found yet; the ones marked known were already decoded from the bike's own messages in December. The start button isn't here because pressing it cranks the engine; it's in Test one thing. The page tells you each step with a countdown (and says it aloud if the phone allows), watches the chassis computer's on/off block several times a second, and shows what changed during your action. Read questions only. Ignition on; no scan needed first.</p>
-    <div class="row" style="margin-top:8px"><select id="testAct" aria-label="Which action"></select><button id="testBtn" class="pri" disabled>Start the test</button></div>
     <div class="row" style="margin-top:12px"><button id="rideWatchBtn" disabled>Ride watch (suspension)</button></div>
     <p class="note"><b>Ride watch:</b> for the automatic preload. To catch the preload calibration (the adjuster runs through its whole range): connect the scanner, tap Ride watch with the ignition still off, then switch the ignition on, don't start the engine, keep the bike still, and wait until the suspension light stops flashing. It keeps asking until the chassis computer answers. To catch it adjusting on a ride, carry on: start the engine and ride. It reads the chassis computer's on/off block (between every other question, so the preload motor shows) and one item from each of its other ranges over and over for up to 30 minutes, logging every change, with nothing to tap while riding. The phone has to stay unlocked with the screen on and this page showing, or it pauses the page. It replaces the normal bus logging for that ride. Tap Stop watching when you're parked again, then Share log.</p>
-    <div id="testBanner" style="display:none;margin-top:10px;padding:16px;border-radius:12px;background:#000;color:#fff;border:3px solid #fff;font-size:1.5em;font-weight:700;line-height:1.3;text-align:center"></div>
     <p class="note"><b>Watch what answered:</b> after a scan, reads the items that answered in the last scan (kept on this phone) over and over until you tap Stop watching, and puts the ones that change at the top. Read questions only. Do one thing per run: start it, wait ten seconds, do the one thing (for example push the back down and hold it), then tap Stop watching. A full round takes about 6 seconds, so hold the action at least 8 seconds. <b>Fast</b> reads only the chassis computer's E000 block, which holds all 52 on/off states, several times a second, so short presses and flashing lamps show up.</p>
     <div id="scanOut" style="margin-top:10px"></div>
   </div>
@@ -1694,27 +1697,27 @@ const IW = {on: false, stop: false};
 // Guided switch tests: one rider action each; the page only listens (read questions to the chassis computer)
 const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from the bike's own messages?]
   ['horn', 'Horn', 'Press and hold the horn', 'Let go of the horn', 10, 0, '', '', [0xE021]],
-  ['kill', 'Kill switch (also shows the fuel pump priming)', 'Move the kill switch to STOP', 'Move it back to RUN', 8, 0, '', 'Kill switch on RUN, then keep still', [0xE001, 0xE020]],
-  ['squat', 'Push the back down (ride height)', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 0, 'analog'],
-  ['sit', 'Sit on the bike (ride height)', 'Sit on the bike and stay still', 'Get off the bike', 12, 0, 'analog'],
-  ['joyin', 'Joystick press (checks whether E403 byte 4 follows the joystick)', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 0, 'e4', 'Stay on the main dash screen and keep still'],
-  ['damping', 'Suspension damping (9 steps; watches the bike messages, opens on the Dash tab)', '', '', 0, 0, 'bus', '', [], 'Damping mode'],
-  ['cancel', 'Indicator cancel button', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
-  ['seat', 'Heated seat button (watches every chassis range, since the seat is not in the on/off block)', 'Press the heated seat button once, so the seat heat symbol comes on', 'Press it until the seat heat is off again', 15, 0, 'wide', 'Check the seat heat is off, then keep still'],
-  ['screenup', 'Windscreen up (button and motor)', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 0, '', 'Lower the screen all the way first, then keep still', [0xE009]],
-  ['screendown', 'Windscreen down (button and motor)', 'Hold the screen button to lower it until it stops at the bottom', 'Let go of the button', 12, 0, '', 'Raise the screen all the way first, then keep still', [0xE008]],
+  ['kill', 'Kill switch', 'Move the kill switch to STOP', 'Move it back to RUN', 8, 0, '', 'Kill switch on RUN, then keep still', [0xE001, 0xE020]],
+  ['squat', 'Push the back down', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 0, 'analog'],
+  ['sit', 'Sit on the bike', 'Sit on the bike and stay still', 'Get off the bike', 12, 0, 'analog'],
+  ['joyin', 'Joystick press', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 0, 'e4', 'Stay on the main dash screen and keep still'],
+  ['damping', 'Damping', '', '', 0, 0, 'bus', '', [], 'Damping mode'],
+  ['cancel', 'Indicator cancel', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
+  ['seat', 'Heated seat', 'Press the heated seat button once, so the seat heat symbol comes on', 'Press it until the seat heat is off again', 15, 0, 'wide', 'Check the seat heat is off, then keep still'],
+  ['screenup', 'Screen up', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 0, '', 'Lower the screen all the way first, then keep still', [0xE009]],
+  ['screendown', 'Screen down', 'Hold the screen button to lower it until it stops at the bottom', 'Let go of the button', 12, 0, '', 'Raise the screen all the way first, then keep still', [0xE008]],
   ['left', 'Left indicator', 'Switch the left indicator on', 'Cancel the indicator', 8, 1],
   ['right', 'Right indicator', 'Switch the right indicator on', 'Cancel the indicator', 8, 1],
   ['hazard', 'Hazard lights', 'Switch the hazard lights on', 'Switch the hazard lights off', 8, 1],
   ['high', 'High beam', 'Switch the high beam on', 'Switch back to low beam', 8, 1],
   ['flash', 'Headlight flash', 'Press and hold the flash button', 'Let go', 10, 1],
-  ['fog', 'Fog light button', 'Press the fog light button once', 'Leave it', 8, 1],
-  ['grips', 'Heated grips button', 'Press the heated grips button once', 'Leave it', 8, 1],
-  ['front', 'Front brake lever', 'Pull and hold the front brake lever', 'Let go of the lever', 10, 1],
-  ['rear', 'Rear brake pedal', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
-  ['clutch', 'Clutch lever', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
-  ['cruise', 'Cruise control on/off button (watches the bike messages, opens on the Dash tab)', '', '', 0, 1, 'bus', '', [], 'Cruise button'],
-  ['stand', 'Sidestand (wired to the engine computer, so the chassis block should not change)', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
+  ['fog', 'Fog lights', 'Press the fog light button once', 'Leave it', 8, 1],
+  ['grips', 'Heated grips', 'Press the heated grips button once', 'Leave it', 8, 1],
+  ['front', 'Front brake', 'Pull and hold the front brake lever', 'Let go of the lever', 10, 1],
+  ['rear', 'Rear brake', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
+  ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
+  ['cruise', 'Cruise', '', '', 0, 1, 'bus', '', [], 'Cruise button'],
+  ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
 // the suspension tests watch one item from every chassis computer range found on Jan 1, since damping and preload values may not be in the on/off block
@@ -1723,7 +1726,7 @@ const TEST = {on: false};
 const WORD_NAMES = {C7: {'E300:22': 'ride height, likely the swingarm sensor (about 2820 at rest, 2400 pushed down, Jan 1)', 'E3FF:22': 'ride height again, in other units (about 3445 at rest, 2940 pushed down)'}};
 const ANALOG_DIDS = [0xE100, 0xE300, 0xE3FF, 0xE200, 0xE401, 0xE402, 0xE403]; // EF00 left out: it is a counter
 const WIDE_DIDS = [0xE000, 0xE100, 0xE200, 0xE300, 0xE401, 0xE402, 0xE403, 0xE501, 0xE601, 0xE701, 0xE702, 0xE703, 0xE800, 0xE802, 0xE900, 0xEF01, 0xEF02, 0xEF03, 0xF301, 0xF302, 0xF303];
-$('testAct').innerHTML = '<optgroup label="Not found yet">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup><optgroup label="Already known from the bike\'s messages (optional)">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)} (known)</option>`).join('') + '</optgroup>';
+$('testAct').innerHTML = '<optgroup label="To find">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup><optgroup label="Already known">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>';
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
 $('rideWatchBtn').onclick = () => { if (IW.on) { IW.stop = true; return; } watchRun({to: 'C7', fast: false, dids: WIDE_DIDS.slice(1).flatMap(d => [0xE000, d]), maxMs: 1800000}); }; // the on/off block (motor outputs) is read between every other item
 $('testBtn').onclick = () => {
@@ -1741,9 +1744,9 @@ $('watchBtn').onclick = () => { if (IW.on) { IW.stop = true; $('watchBtn').textC
 async function watchRun(opts) {
   if (!S.elm || MORE.busy || (!opts && !SCAN.last?.to)) return;
   const fast = opts ? opts.fast : $('watchFast').checked && SCAN.last.to === 'C7';
-  const to = opts ? opts.to : SCAN.last.to, dids = fast ? Array.from({length: 52}, (_, i) => 0xE001 + i) : (opts && opts.dids) || SCAN.last.dids, elm = S.elm, first = {}, last = {}, changed = new Map(), out = $('scanOut');
+  const to = opts ? opts.to : SCAN.last.to, dids = fast ? Array.from({length: 52}, (_, i) => 0xE001 + i) : (opts && opts.dids) || SCAN.last.dids, elm = S.elm, first = {}, last = {}, changed = new Map(), out = opts && opts.steps ? $('testOut') : $('scanOut');
   await stopAll(); IW.on = true; IW.stop = false; MORE.busy = true; moreButtons(false); $('scanBtn').disabled = true;
-  $('watchBtn').textContent = 'Stop watching'; $('watchBtn').disabled = false; $('testBtn').textContent = 'Stop the test'; $('testBtn').disabled = false;
+  $('watchBtn').textContent = 'Stop watching'; $('watchBtn').disabled = false; $('testBtn').textContent = 'Stop'; $('testBtn').disabled = false;
   const at = {}, phase = {name: 'still', t: 0}, banner = $('testBanner'), samples = {}, phaseAt = {};
   let script = null;
   const mono = 'font-family:ui-monospace,Menlo,monospace';
@@ -1842,7 +1845,7 @@ async function watchRun(opts) {
       banner.style.borderColor = '#ffffff'; banner.innerHTML = phase.name === 'done' ? '<div style="color:#ffffff">Done. Tap Share log.</div>' : '<div style="color:#ffffff">Stopped before the end. Start the test again when you are ready.</div>';
       show(res + ` ${rounds} reads in ${span(Date.now() - t0)}. Tap Share log to send it.`);
     } else show(`Stopped after ${rounds} rounds. ${changed.size ? changed.size + ' items changed; they are at the top and in the log.' : 'Nothing changed.'} Save the log and send it to me.`);
-    IW.on = false; MORE.busy = false; $('watchBtn').textContent = 'Watch what answered'; moreButtons(true); $('scanBtn').disabled = !S.elm; $('watchBtn').disabled = !S.elm || !SCAN.last?.to; $('testBtn').textContent = 'Start the test'; $('testBtn').disabled = !S.elm;
+    IW.on = false; MORE.busy = false; $('watchBtn').textContent = 'Watch what answered'; moreButtons(true); $('scanBtn').disabled = !S.elm; $('watchBtn').disabled = !S.elm || !SCAN.last?.to; $('testBtn').textContent = 'Start'; $('testBtn').disabled = !S.elm;
   }
 }
 let tpmsTimer = null;
