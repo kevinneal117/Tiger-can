@@ -150,10 +150,12 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
         <div class="lamp b" id="l-high" aria-label="High beam"><svg viewBox="0 0 32 24"><path d="M20 3c-5 0-8 4-8 9s3 9 8 9c3.5 0 6-4 6-9s-2.5-9-6-9z"/><path d="M1 5h9v2.6H1zM1 10.7h9v2.6H1zM1 16.4h9V19H1z"/></svg></div>
         <div class="lamp g" id="l-fog" aria-label="Fog lights"><svg viewBox="0 0 32 24"><path d="M20 3c-5 0-8 4-8 9s3 9 8 9c3.5 0 6-4 6-9s-2.5-9-6-9z"/><path d="m1 8 9-2v2.6l-9 2zM1 13.4l9-2V14l-9 2zM1 18.8l9-2v2.6l-9 2z"/><path d="M13 1.5c1 1.2 1 2.4 0 3.6s-1 2.4 0 3.6" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></div>
         <div class="lamp txt r" id="l-brake">Brake</div>
+        <div class="lamp txt r" id="l-stop">STOP</div>
         <div class="lamp txt a" id="l-clutch">Clutch</div>
         <div class="lamp txt a" id="l-stand">Stand</div>
         <div class="lamp txt g" id="l-cruise">Cruise</div>
         <div class="lamp txt a" id="l-grips">Grips</div>
+        <div class="lamp txt a" id="l-seat">Seat</div>
       </div>
       <div class="meta"><span class="chip" id="src">Pretend ride</span><b id="clock">--:--</b></div>
       <div class="lamp turn g" id="l-right" aria-label="Right turn"><svg viewBox="0 0 24 24"><path d="M22 12 13 4v5H2v6h11v5z"/></svg></div>
@@ -238,9 +240,9 @@ function decode(id, d) {
   switch (id) {
     case 0x518: if (d.length >= 4) { put('rpm', le16(d, 0) / 4); put('kmh', le16(d, 2) / 10); } break; // rpm, speed as the dash shows it
     case 0x540: if (d.length >= 1) { const g = d[0] >> 4; put('gear', g >= 1 && g <= 6 ? g : 0); put('stand', !!(d[0] & 8)); } break; // bit 3: side stand down  // top 4 bits: gear, 0 = neutral
-    case 0x501: if (d.length >= 5) { put('left', !!(d[1] & 4)); put('right', !!(d[1] & 8)); put('fog', !!(d[1] & 0x10)); put('grips', d[4] >> 5); } break;
+    case 0x501: if (d.length >= 5) { put('left', !!(d[1] & 4)); put('right', !!(d[1] & 8)); put('fog', !!(d[1] & 0x10)); put('grips', d[4] >> 5); if (d.length >= 6) put('seat', d[5]); } break; // byte 5: heated seat 00 off, 01 low, 02 high (Kevin's test, 1 Jan 2027)
     case 0x555: if (d.length >= 1) put('high', !!(d[0] & 1)); break;
-    case 0x570: if (d.length >= 2) { put('clutch', !!(d[1] & 8)); put('brake', !!(d[1] & 0x40)); } break;
+    case 0x570: if (d.length >= 2) { put('clutch', !!(d[1] & 8)); put('brake', !!(d[1] & 0x40)); put('stop', !!(d[1] & 0x10)); } break; // 0x10: kill switch on STOP (Kevin's test, 1 Jan 2027)
     case 0x500: if (d.length >= 8) { put('brake', !!(d[7] & 4)); put('damp', d[1]); } break; // byte 1: suspension damping setting (Kevin's test, 1 Jan 2027)
     case 0x550: if (d.length >= 3) put('range', le16(d, 1)); break;             // km to empty
     case 0x569: if (d.length >= 3) put('cruise', !!(d[2] & 0x80)); break;        // likely, not confirmed yet
@@ -622,8 +624,9 @@ function draw() {
   cls('l-left', 'on', turnOn('left')); cls('l-right', 'on', turnOn('right'));
   cls('l-neutral', 'on', fresh('gear', staleMs * 2) && gear === 0);
   cls('l-high', 'on', lampOn('high')); cls('l-fog', 'on', lampOn('fog'));
-  cls('l-brake', 'on', lampOn('brake')); cls('l-stand', 'on', lampOn('stand')); cls('l-clutch', 'on', lampOn('clutch'));
+  cls('l-brake', 'on', lampOn('brake')); cls('l-stop', 'on', lampOn('stop')); cls('l-stand', 'on', lampOn('stand')); cls('l-clutch', 'on', lampOn('clutch'));
   cls('l-cruise', 'on', lampOn('cruise')); cls('l-grips', 'on', fresh('grips', staleMs * 2) && val('grips') > 0);
+  cls('l-seat', 'on', fresh('seat', staleMs * 2) && val('seat') > 0); text('l-seat', ['Seat', 'Seat L', 'Seat H'][val('seat')] || 'Seat');
   text('l-grips', ['Grips', 'Grips L', 'Grips M', 'Grips H'][val('grips') & 3] || 'Grips'); // 501 byte 4 top bits: 08 off, 28 low, 48 medium, 68 high (Kevin's test, 1 Jan 2027)
   // clock
   const d = new Date(); text('clock', d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}));
