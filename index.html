@@ -199,7 +199,8 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <p class="note">Each button asks one thing and only reads. Nothing here clears codes, bleeds the ABS or changes a setting.</p>
     <div class="row" style="margin-top:10px"><button id="ffBtn" disabled>Freeze frame</button><button id="o2Btn" disabled>Oxygen sensor</button></div>
     <div class="row" style="margin-top:8px"><button id="tbBtn" disabled>Throttle balance</button><button id="absBtn" disabled>ABS fault codes</button></div>
-    <p class="note"><b>Freeze frame:</b> the engine readings saved when a fault code was stored. Ignition on. <b>Oxygen sensor:</b> engine idling and warm. <b>Throttle balance:</b> engine idling; it reads each cylinder's intake pressure for a minute, tap again to stop. <b>ABS fault codes:</b> ignition on; the ABS uses an older link that your scanner may not reach.</p>
+    <div class="row" style="margin-top:8px"><button id="dashBtn" disabled>Dash details</button><button id="rollBtn" disabled>Find the bike's computers</button></div>
+    <p class="note"><b>Freeze frame:</b> the engine readings saved when a fault code was stored. Ignition on. <b>Oxygen sensor:</b> engine idling and warm. <b>Throttle balance:</b> engine idling; it reads each cylinder's intake pressure for a minute, tap again to stop. <b>ABS fault codes:</b> ignition on; the ABS uses an older link that your scanner may not reach. <b>Dash details:</b> ignition on; asks the dash for its serial, odometer and service data. TigerTool unlocks the dash before reading these and this page doesn't, so some may come back locked. <b>Find the bike's computers:</b> ignition on; asks every 29-bit address in turn for its VIN and serial (read items only) and lists each computer that answers. Takes about a minute. It's how to find out whether the chassis computer, which runs the switches, lights, suspension and tyre sensors, answers at the plug.</p>
     <div id="moreOut" style="margin-top:10px"></div>
   </div>
   <div class="card">
@@ -388,7 +389,7 @@ const ADDR_LIST = [
     ['18DB33F1', '29-bit', 'Standard OBD questions to every engine computer (Diag tab, read only)'],
     ['DAD5F1', '29-bit', 'Engine computer as TigerTool addresses it; the throttle balance check tries it first'],
     ['K-line 43', 'older link', 'ABS unit (read codes 13 40 FF only; clearing and bleeding are never sent)'],
-    ['18DAC1F1', '29-bit', 'Dash diagnostics in TigerTool\'s notes; this page does not use it'],
+    ['18DAC1F1', '29-bit', 'Dash diagnostics (TigerTool). This page only asks it read items (Dash details), with no unlocking'],
     ['591', 'never sent', 'Immobiliser, engine computer side'],
     ['603', 'never sent', 'Immobiliser, key reader side'],
     ['602', 'never sent', 'Immobiliser diagnostic reply'],
@@ -673,35 +674,58 @@ class Elm {
     else { await this.cmd('ATSHDA' + to + 'F1'); await this.cmd('ATFCSH18DA' + to + 'F1'); await this.cmd('ATFCSD300000'); await this.cmd('ATFCSM1'); }
   }
   async scanAsk(did) {
-    const q = '0322' + hex(did, 4);
-    if (!/^0322[0-9A-F]{4}$/.test(q)) throw new Error('Only read item questions are allowed here');
+    const r = await this.rawAsk('0322' + hex(did, 4));
+    if (r.data) return r.data[0] === (did >> 8) && r.data[1] === (did & 255) ? {pos: r.data.slice(2), from: r.from, raw: r.raw} : {raw: r.raw};
+    return r;
+  }
+  // One question written TigerTool's way (auto-formatting off, length byte by hand). Only read questions can go out:
+  // read an item (03 22 xxxx) or read stored fault codes (03 19 01 08 count, 03 19 02 08 list). Nothing that clears,
+  // writes, unlocks, changes session or starts a routine is possible here.
+  async rawAsk(q) {
+    q = String(q).toUpperCase();
+    const svc = /^0322[0-9A-F]{4}$/.test(q) ? 0x22 : (q === '03190108' || q === '03190208') ? 0x19 : null;
+    if (svc == null) throw new Error('Only read questions are allowed here');
     let lines = []; try { lines = await this.cmd(q, 3000); } catch (e) { return {raw: errText(e)}; }
     const raw = lines.join(' | ') || '(no reply)';
     // group the frames by who sent them, then put each sender's reply together
     const by = {};
     for (const l of lines) { const h = l.replace(/\s/g, '').toUpperCase(); const m = h.match(/^18DAF1([0-9A-F]{2})((?:[0-9A-F]{2})+)$/); if (m) (by[m[1]] = by[m[1]] || []).push(l); }
     for (const [from, ls] of Object.entries(by)) {
-      const r = udsReply(ls, 0x22);
-      if (r && r.data && r.data[0] === (did >> 8) && r.data[1] === (did & 255)) return {pos: r.data.slice(2), from, raw};
+      const r = udsReply(ls, svc);
+      if (r && r.data && (svc === 0x19 ? r.data[0] === parseInt(q.slice(4, 6), 16) : r.data[0] === parseInt(q.slice(4, 6), 16) && r.data[1] === parseInt(q.slice(6, 8), 16))) return {data: r.data, from, raw};
       if (r && r.pending) return {pending: true, from, raw};
       if (r && r.neg != null) return {neg: r.neg, from, raw};
     }
     return {raw};
   }
+  // The dash (instruments) answers on 29-bit 18 DA C1 F1. TigerTool changes its session (10 03) and unlocks it
+  // (27 01 / 27 02) before reading; this page does neither. It only asks these read items in the normal session.
+  async dashOpen() {
+    await this.clearFilters();
+    for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1', 'ATSHDAC1F1', 'ATFCSH18DAC1F1', 'ATFCSD300000', 'ATFCSM1']) await this.cmd(c);
+  }
+  async dashAsk(did) {
+    if (![0xF18C, 0xF190, 0xA500, 0xA000, 0xA010].includes(did)) throw new Error('Only the dash read items are allowed here');
+    return this.rawAsk('0322' + hex(did, 4));
+  }
   async scanClose() { for (const c of ['ATFCSM0', 'ATST32', 'ATCFC0', 'ATCAF0', 'ATSP6', 'ATH1', 'ATS1']) { try { await this.cmd(c); } catch (e) {} } }
   async tbClose() { for (const c of ['ATCFC0', 'ATCAF0', 'ATSP6', 'ATH1', 'ATS1']) { try { await this.cmd(c); } catch (e) {} } }
   // ABS fault codes, the way TigerTool asks: the older K-line link (ISO 9141), wake-up address 43, read codes 13 40 FF.
-  // Only that one question can go out. Clearing (14) and bleeding (A1) are never sent from here.
+  // Only 13 40 FF (the unit and its code count) and 13 40 00 (the list) can go out. Clearing (14) and bleeding (A1) are never sent from here.
   async absCodes() {
     const trace = [];
     try {
       await this.clearFilters();
       for (const c of ['ATH0', 'ATSP3', 'ATSH686AF1', 'ATIIA43', 'ATST7F']) { const l = await this.cmd(c); trace.push(c + ': ' + (l.join(' ') || 'OK')); }
-      const q = '1340FF';
-      let lines = []; try { lines = await this.cmd(q, 15000); } catch (e) { lines = [errText(e)]; }
-      trace.push(q + ': ' + (lines.join(' | ') || '(no reply)'));
-      const bytes = lines.filter(l => /^([0-9A-F]{2} ?)+$/i.test(l.trim())).flatMap(l => l.trim().split(/\s+/).map(x => parseInt(x, 16)));
-      return {bytes, lines, trace};
+      const ask = async q => {
+        if (!['1340FF', '134000'].includes(q)) throw new Error('Only the ABS read questions are allowed here');
+        let lines = []; try { lines = await this.cmd(q, 15000); } catch (e) { lines = [errText(e)]; }
+        trace.push(q + ': ' + (lines.join(' | ') || '(no reply)'));
+        return {lines, bytes: lines.filter(l => /^([0-9A-F]{2} ?)+$/i.test(l.trim())).flatMap(l => l.trim().split(/\s+/).map(x => parseInt(x, 16)))};
+      };
+      const first = await ask('1340FF');
+      const list = first.bytes.length && first.bytes[0] !== 0x7F ? await ask('134000') : {lines: [], bytes: []};
+      return {bytes: first.bytes, lines: first.lines, list: list.bytes, trace};
     } finally { this.absTrace = trace; for (const c of ['ATIIA33', 'ATST32', 'ATSP6', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC0']) { try { await this.cmd(c); } catch (e) {} } }
   }
   async send(id, data, count = 1, gap = 100) {
@@ -761,11 +785,11 @@ const NRC = {0x11: 'not supported', 0x12: 'not supported', 0x13: 'bad length', 0
 const DIAG_IDS = [
   [0xF190, 'VIN', 'text'],
   [0xF18C, 'Engine computer serial', 'text'],
-  [0xF199, 'Date (programmed)', 'date'],
-  [0xF1A0, 'Item F1A0 (tune details)', 'auto'],
-  [0xF1A2, 'Item F1A2 (tune details)', 'auto'],
-  [0xF1A7, 'Item F1A7 (tune details)', 'auto'],
-  [0xF1AE, 'Item F1AE (tune details)', 'auto'],
+  [0xF1A7, 'Tune number', 'auto'],
+  [0xF1A0, 'Tune number (second place)', 'auto'],
+  [0xF1A2, 'Calibration / build number', 'auto'],
+  [0xF199, 'Tune date', 'date'],
+  [0xF1AE, 'Tune count', 'auto'],
 ];
 function diagValue(kind, d) {
   const printable = d.length && d.every(x => x >= 0x20 && x < 0x7F);
@@ -857,11 +881,21 @@ class DemoTransport {
     if (this.sp === '7' && this.sh === 'DAD6F1' && !this.caf && /^0322[0-9A-F]{4}$/.test(c)) {
       const did = c.slice(4), v = {'0133': 0x8000, '0103': 940 + Math.round(Math.random() * 8), '0117': 948 + Math.round(Math.random() * 8), '0131': 935 + Math.round(Math.random() * 8), '0105': 0x0042, '0210': 0x1234}[did];
       if (this.cra != null || this.cm) return this.out('NO DATA\r\r>');
+      if (did === 'F18C') return this.out('18 DA F1 D6 07 62 F1 8C 44 45 4D 4F\r\r>');
       if (did === 'F190') return this.out('18 DA F1 D6 10 14 62 F1 90 53 4D 54\r18 DA F1 D6 21 44 45 4D 4F 31 32 33\r18 DA F1 D6 22 34 35 36 37 38 39 30\r\r>');
       if (v == null) return this.out(/^(01|02)/.test(did) && parseInt(did.slice(2), 16) % 3 === 0 ? 'NO DATA\r\r>' : `18 DA F1 D6 03 7F 22 31\r\r>`);
       return this.out(`18 DA F1 D6 05 62 ${did.slice(0, 2)} ${did.slice(2)} ${hex(v >> 8)} ${hex(v & 255)}\r\r>`);
     }
     if (this.sp === '3' && c === '1340FF') return setTimeout(() => this.out('53 00\r\r>'), 400);
+    if (this.sp === '3' && c === '134000') return setTimeout(() => this.out('53 00\r\r>'), 400);
+    if (this.sp === '7' && this.sh === 'DAC1F1' && !this.caf && /^0322[0-9A-F]{4}$/.test(c)) {
+      const did = c.slice(4);
+      if (did === 'F18C') return this.out('18 DA F1 C1 07 62 F1 8C 44 41 53 48\r\r>');
+      if (did === 'A500') return this.out('18 DA F1 C1 06 62 A5 00 00 3A 98\r\r>');
+      if (did === 'F190') return this.out('NO DATA\r\r>');
+      return this.out('18 DA F1 C1 03 7F 22 33\r\r>');
+    }
+    if (this.sp === '7' && this.sh === 'DAD6F1' && !this.caf && (c === '03190108' || c === '03190208')) return this.out(this.cra == null && !this.cm ? this.uds(c.slice(2)) : 'NO DATA\r\r>');
     if (this.sp === '7' && this.sh === 'DB33F1' && (['0902', '0904', '090A', '0101', '03', '07'].includes(c) || /^02[0-9A-F]{2}00$/.test(c) || (/^01(03|13|14|06|07|04|05)$/.test(c) && this.caf))) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>');
     if (c === 'ATMA') {
       let sent = 0; const unfiltered = this.cra == null && this.cm === 0;
@@ -1009,7 +1043,7 @@ function render() {
 setInterval(render, 250);
 
 function enable(on) {
-  for (const id of ['startBtn', 'obdBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'absBtn', 'scanBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
+  for (const id of ['startBtn', 'obdBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'absBtn', 'dashBtn', 'rollBtn', 'scanBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
   $('sendBtn').disabled = !on;
   $('connectBtn').textContent = S.tr ? 'Disconnect' : 'Connect';
 }
@@ -1354,25 +1388,45 @@ $('diagBtn').onclick = async () => {
     if (stored) add('Stored fault codes', stored.length ? stored.join(', ') : 'None');
     if (pending) add('Pending fault codes', pending.length ? pending.join(', ') : 'None');
     logLine(`# DIAG standard: VIN ${vin || '?'}; calibration ${cal || '?'}; lamp ${mil ? (mil.on ? 'on' : 'off') + ', ' + mil.n : '?'}; stored ${stored ? stored.join(' ') || 'none' : '?'}; pending ${pending ? pending.join(' ') || 'none' : '?'}`);
-    // then the maker's own items (UDS 22 and 19), if this engine computer answers them
-    let any = false;
-    for (const [did, name, kind] of DIAG_IDS) {
-      let r = null; try { r = await elm.diagAsk([0x22, did >> 8, did & 255]); } catch (e) { r = null; }
-      if (r && r.data) { any = true; const v = diagValue(kind, r.data.slice(2)); add(name, v); logLine(`# DIAG ${hex(did, 4)} ${name}: ${v} [${r.data.slice(2).map(x => hex(x)).join(' ')}]`); }
-      else if (r && r.neg != null) { any = true; logLine(`# DIAG ${hex(did, 4)} ${name}: refused (${hex(r.neg)} ${NRC[r.neg] || ''})`); }
-      else { logLine(`# DIAG ${hex(did, 4)} ${name}: no answer`); if (!any) { logLine('# DIAG the maker\'s own items get no answer on this bike; skipping the rest'); break; } }
-    }
-    if (!any) { if (!vin && !mil && !stored) add('Engine computer', 'No answer. Check the ignition is on and the kill switch is on RUN.'); return; }
-    let count = null;
-    try { const r = await elm.diagAsk([0x19, 0x01, 0x08]); if (r && r.data && r.data.length >= 5) count = (r.data[3] << 8) | r.data[4]; } catch (e) {}
-    const codes = [];
-    try {
-      const r = await elm.diagAsk([0x19, 0x02, 0x08]);
+    const volts = await elm.voltage();
+    if (volts) add('Battery (measured at the scanner)', volts);
+    // then the maker's own items (UDS 22 and 19): first with the scanner's auto-formatting, then TigerTool's way
+    const items = async ask => {
+      let got = false;
+      for (const [did, name, kind] of DIAG_IDS) {
+        const r = await ask(did);
+        if (r && r.data) { got = true; const v = diagValue(kind, r.data); if (!(did === 0xF190 && v === vin)) add(name, v); logLine(`# DIAG ${hex(did, 4)} ${name}: ${v} [${r.data.map(x => hex(x)).join(' ')}]`); }
+        else if (r && r.neg != null) { got = true; logLine(`# DIAG ${hex(did, 4)} ${name}: refused (${hex(r.neg)} ${NRC[r.neg] || ''})`); }
+        else { logLine(`# DIAG ${hex(did, 4)} ${name}: no answer`); if (!got) return false; }
+      }
+      return got;
+    };
+    const codes19 = async ask => {
+      let count = null; const codes = [];
+      const c = await ask('0108'); if (c && c.data && c.data.length >= 5) count = (c.data[3] << 8) | c.data[4];
+      const r = await ask('0208');
       if (r && r.data) for (let i = 2; i + 3 < r.data.length; i += 4) codes.push(dtcText(r.data[i], r.data[i + 1], r.data[i + 2]));
       else if (r && r.neg != null) logLine(`# DIAG fault codes: refused (${hex(r.neg)} ${NRC[r.neg] || ''})`);
-    } catch (e) {}
-    add('Stored fault codes (maker\'s list)', codes.length ? codes.join(', ') : (count === 0 ? 'None' : count != null ? `${count} (the list didn't come back)` : 'No answer'));
-    logLine(`# DIAG fault codes: count ${count ?? '?'}; ${codes.length ? codes.join(' ') : 'none listed'}`);
+      if (!c?.data && !r?.data && r?.neg == null) { logLine('# DIAG maker\'s fault code list: no answer'); return; }
+      add('Stored fault codes (maker\'s list)', codes.length ? codes.join(', ') : (count === 0 ? 'None' : count != null ? `${count} (the list didn't come back)` : 'No answer'));
+      logLine(`# DIAG fault codes (maker's list): count ${count ?? '?'}; ${codes.length ? codes.join(' ') : 'none listed'}`);
+    };
+    let any = await items(async did => { try { const r = await elm.diagAsk([0x22, did >> 8, did & 255]); return r && r.data ? {data: r.data.slice(2)} : r; } catch (e) { return null; } });
+    if (any) await codes19(async sub => { try { return await elm.diagAsk([0x19, parseInt(sub.slice(0, 2), 16), parseInt(sub.slice(2), 16)]); } catch (e) { return null; } });
+    else {
+      logLine('# DIAG the maker\'s items got no answer that way; trying TigerTool\'s way (length byte written by hand, to D5 first)');
+      let who = null;
+      try {
+        who = await elm.scanOpen();
+        for (const t of elm.scanTrace || []) logLine('# DIAG ' + t);
+        if (who) {
+          logLine('# DIAG TigerTool\'s way answered by ' + who);
+          any = await items(async did => { const r = await elm.scanAsk(did); return r.pos ? {data: r.pos} : r; });
+          await codes19(async sub => elm.rawAsk('0319' + sub));
+        } else logLine('# DIAG TigerTool\'s way: no answer either');
+      } finally { try { await elm.scanClose(); } catch (e) {} }
+    }
+    if (!any && !vin && !mil && !stored) add('Engine computer', 'No answer. Check the ignition is on and the kill switch is on RUN.');
   } catch (e) { add('Problem', errText(e)); logLine('# DIAG problem: ' + errText(e)); }
   finally {
     try { await elm.diagClose(); } catch (e) {}
@@ -1385,7 +1439,7 @@ const MORE = {busy: false, tbStop: false};
 function moreShow(title, rows, note) {
   $('moreOut').innerHTML = `<p class="note"><b>${esc(title)}</b></p>` + (rows.length ? '<table><tbody>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
 }
-function moreButtons(on) { for (const id of ['ffBtn', 'o2Btn', 'absBtn', 'diagBtn', 'scanBtn']) $(id).disabled = !on || !S.elm; $('tbBtn').disabled = !S.elm || (!on && !MORE.tb); }
+function moreButtons(on) { for (const id of ['ffBtn', 'o2Btn', 'absBtn', 'dashBtn', 'rollBtn', 'diagBtn', 'scanBtn']) $(id).disabled = !on || !S.elm; $('tbBtn').disabled = !S.elm || (!on && !MORE.tb); }
 async function moreRun(name, fn) {
   if (!S.elm || MORE.busy) return;
   await stopAll(); MORE.busy = true; moreButtons(false);
@@ -1474,13 +1528,58 @@ $('absBtn').onclick = () => moreRun('ABS fault codes', async elm => {
     return;
   }
   if (b[0] === 0x7F) { moreShow('ABS fault codes', [['ABS unit', 'Answered, but refused the question (' + hex(b[2] ?? 0) + ')']], ''); return; }
-  if (b[0] === 0x53) {
-    const n = b[1] ?? 0, codes = [];
-    for (let i = 2; i + 1 < b.length && codes.length < n; i += 2) codes.push(obdCode(b[i], b[i + 1]));
-    moreShow('ABS fault codes', [['Stored ABS codes', n === 0 ? 'None' : codes.join(', ') || n + ' (list not readable)']], n ? 'Shown in the standard letter-and-number form; your ABS manual may list them differently. Nothing was cleared.' : '');
-    return;
-  }
-  moreShow('ABS fault codes', [['ABS reply', b.map(x => hex(x)).join(' ')]], 'The ABS answered in a form I haven\'t decoded yet. Save the log and send it to me.');
+  const rows = [['ABS unit reply (13 40 FF)', b.map(x => hex(x)).join(' ')]];
+  const decode = x => { if (x[0] !== 0x53) return null; const n = x[1] ?? 0, codes = []; for (let i = 2; i + 1 < x.length && codes.length < n; i += 2) codes.push(obdCode(x[i], x[i + 1])); return {n, codes}; };
+  const l = r.list && r.list.length ? decode(r.list) : null, f = decode(b);
+  if (r.list && r.list.length) rows.push(['Code list reply (13 40 00)', r.list.map(x => hex(x)).join(' ')]);
+  const d = l || f;
+  if (d) rows.unshift(['Stored ABS codes', d.n === 0 ? 'None' : d.codes.join(', ') || d.n + ' (list not readable)']);
+  moreShow('ABS fault codes', rows, d ? (d.n ? 'Shown in the standard letter-and-number form; your ABS manual may list them differently. Nothing was cleared.' : 'Nothing was cleared.') : 'The ABS answered in a form I haven\'t decoded yet. Save the log and send it to me.');
+});
+// ---- Roll call: every 29-bit address is asked for its VIN (22 F190) and serial (22 F18C), read items only ----
+const KNOWN_ADDR = {D5: 'engine computer', D6: 'engine computer (answers here on your bike)', C1: 'dash (instruments)'};
+$('rollBtn').onclick = () => moreRun('Find the bike\'s computers', async elm => {
+  const found = [];
+  moreShow('Find the bike\'s computers', [], 'Asking every address in turn (read only). About a minute…');
+  await elm.clearFilters();
+  for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1']) await elm.cmd(c);
+  try {
+    for (let a = 0; a < 256; a++) {
+      if (a === 0xF1 || a === 0x33) continue; // F1 is the scanner itself, 33 means everyone
+      if (!S.elm) break;
+      const to = hex(a); await elm.scanTarget(to);
+      let hit = null;
+      for (const did of [0xF190, 0xF18C]) {
+        const r = await elm.scanAsk(did);
+        if (r.pos || r.neg != null || r.pending) { hit = hit || {to, from: r.from}; hit[did] = r.pos ? (r.pos.length && r.pos.every(x => x >= 0x20 && x < 0x7F) ? ascii(r.pos) : r.pos.map(x => hex(x)).join(' ')) : r.neg != null ? 'refused (' + hex(r.neg) + ')' : 'busy'; logLine(`# ROLL ${to} 22 ${hex(did, 4)} from ${r.from}: ${r.raw}`); }
+      }
+      if (hit) found.push(hit);
+      if (a % 16 === 15) moreShow('Find the bike\'s computers', found.map(h => [h.from, (KNOWN_ADDR[h.from] || 'not known yet') + ': ' + [h[0xF190], h[0xF18C]].filter(Boolean).join(', ')]), `Asked up to ${to} of FF…`);
+    }
+  } finally { try { await elm.scanClose(); } catch (e) {} }
+  logLine(`# ROLL done: ${found.length ? found.map(h => h.from).join(' ') : 'nobody answered'}`);
+  moreShow('Find the bike\'s computers', found.map(h => [h.from, (KNOWN_ADDR[h.from] || 'not known yet') + ': ' + [h[0xF190], h[0xF18C]].filter(Boolean).join(', ')]), found.length ? 'Any address marked "not known yet" is worth sending me: the chassis computer is likely one of them. Read only; nothing was changed.' : 'Nobody answered. Check the ignition is on, then save the log and send it to me.');
+});
+// ---- Dash (instruments): read items only, in the normal session; no session change and no unlocking ----
+$('dashBtn').onclick = () => moreRun('Dash details', async elm => {
+  moreShow('Dash details', [], 'Asking the dash…');
+  await elm.dashOpen();
+  const rows = [], names = {0xF18C: 'Dash serial', 0xF190: 'VIN held by the dash', 0xA500: 'Odometer', 0xA000: 'Service data', 0xA010: 'Service dates'};
+  let locked = 0, answered = 0;
+  try {
+    for (const did of [0xF18C, 0xF190, 0xA500, 0xA000, 0xA010]) {
+      const r = await elm.dashAsk(did);
+      logLine(`# CHECK dash 22 ${hex(did, 4)}: ${r.raw}`);
+      if (r.data) {
+        answered++;
+        const d = r.data.slice(2), hx = d.map(x => hex(x)).join(' ');
+        if (did === 0xA500 && d.length >= 2 && d.length <= 4) { const km = d.reduce((v, x) => v * 256 + x, 0); rows.push([names[did], `${km.toLocaleString()} km (${Math.round(km / 1.609344).toLocaleString()} miles), if the bytes are whole kilometres [${hx}]`]); }
+        else rows.push([names[did], d.length && d.every(x => x >= 0x20 && x < 0x7F) ? ascii(d) : hx]);
+      } else if (r.neg != null) { answered++; if (r.neg === 0x33) locked++; rows.push([names[did], r.neg === 0x33 ? 'Locked: the dash wants unlocking first' : 'Refused (' + hex(r.neg) + ' ' + (NRC[r.neg] || '') + ')']); }
+      else rows.push([names[did], 'No answer']);
+    }
+  } finally { try { await elm.scanClose(); } catch (e) {} }
+  moreShow('Dash details', rows, !answered ? 'The dash didn\'t answer. Check the ignition is on, then save the log and send it to me.' : locked ? 'TigerTool unlocks the dash before reading these. This page doesn\'t, so the locked ones stay unread for now.' : 'Read only; nothing on the dash was changed.');
 });
 const SCAN = {on: false, stop: false};
 $('scanBtn').onclick = async () => {
