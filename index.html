@@ -1743,8 +1743,8 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['front', 'Front brake', 'Pull and hold the front brake lever', 'Let go of the lever', 10, 1],
   ['rear', 'Rear brake', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
-  ['cruiseset', 'Cruise Set button', '', '', 0, 0, 'bus', '', [], 'Cruise Set button'],
-  ['cruisereset', 'Cruise Reset button', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
+  ['cruiseset', 'Cruise Set (engine running)', '', '', 0, 0, 'bus', '', [], 'Cruise Set button'],
+  ['cruisereset', 'Cruise Reset (engine running)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
   ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
@@ -1758,7 +1758,8 @@ function fillTestLists() {
   const all = $('showKnown').checked, keep = [$('testAct').value, $('gOne').value];
   $('testAct').innerHTML = '<optgroup label="To find">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>' + (all ? '<optgroup label="Already found">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>' : '');
   const one = [...RIDING_STEPS, ...STOPPED_STEPS, ...ONE_ONLY_STEPS].filter(st => all || ONE_TO_FIND.includes(st.name));
-  $('gOne').innerHTML = [['Stopped, on the stand', one.filter(st => !st.ride)], ['Needs the bike moving', one.filter(st => st.ride)]].filter(([, l]) => l.length).map(([g, list]) => `<optgroup label="${g}">` + list.map(st => `<option value="${esc(st.name)}">${esc(st.name)}${st.ride ? ' (riding only)' : ''}</option>`).join('') + '</optgroup>').join('');
+  const eng = st => /^Cruise (Set|Reset) button$/.test(st.name); // silent with the engine off (1 Jan 2027 logs)
+  $('gOne').innerHTML = [['Stopped, on the stand', one.filter(st => !st.ride && !eng(st))], ['Engine running, on the stand', one.filter(eng)], ['Needs the bike moving', one.filter(st => st.ride)]].filter(([, l]) => l.length).map(([g, list]) => `<optgroup label="${g}">` + list.map(st => `<option value="${esc(st.name)}">${esc(st.name)}${st.ride ? ' (riding only)' : ''}</option>`).join('') + '</optgroup>').join('');
   if ([...$('testAct').options].some(o => o.value === keep[0])) $('testAct').value = keep[0];
   if ([...$('gOne').options].some(o => o.value === keep[1])) $('gOne').value = keep[1];
   $('gFull').style.display = all ? '' : 'none';
