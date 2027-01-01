@@ -435,7 +435,8 @@ const ADDR_LIST = [
     ['540', 'byte 0, bit 01', 'Low fuel lamp (Tiger 800 finding)'],
     ['569', 'byte 5, bit 04', 'Set while the windscreen moves (1A to 1E during the screen step)'],
     ['C7 E300 / E3FF', 'bytes 26-27 and 34-35', 'Rear preload motor running, likely: bytes 26-27 go from 0 to 450-980 and bytes 34-35 from about 440 to 1200-2100 while it runs, back within a few seconds (both Jan 1 starts after Off-road to Road). Rear ride height fell about 7% during the first run'],
-    ['C7 E300', 'bytes 22-23 before vs after', 'Preload direction: ride height falls when the preload goes down, rises when it goes up (1852 to about 1720 and 1750 to about 1813, Jan 1). No byte carries a direction sign'],
+    ['C7 E006 / E007', 'E000 bytes 5 / 6', 'Rear preload motor up / down outputs (the manual lists both). Jan 1: down on for about 5 s while the ride height fell, then up for a moment; up alone for about 3 s while it rose. Shown on the dash'],
+    ['C7 E012', 'E000 byte 17', 'On while the engine cranked (Jan 1), likely the starter solenoid or starter switch'],
     ['C7 E403', 'bytes 3-4, 7-8, byte 0', 'Jump while the preload motor runs in either direction (likely motor current); byte 0 reads 01 at the end'],
     ['C7 E300', 'bytes 32-33 / 110-111', 'About 425 / 0 with the engine off, 850 / 650-700 while it runs (Jan 1). Meaning unknown'],
     ['550', 'byte 0', 'Engine temperature bars, likely: 00 cold, up to 09-0A on the highway'],
@@ -447,9 +448,9 @@ const ADDR_LIST = [
   ['Not found yet', [
     ['?', '', 'Rider by name: it uses the Road throttle map, and neither the bus nor the chassis blocks name it; only its damping number differs (Jan 1). The single 02xx chassis settings are still unread'],
     ['?', '', 'Cruise Set and Reset presses themselves: not on the bus (likely wired to the engine computer). Their effect shows in 530 byte 6 and 569 byte 2'],
-    ['?', '', 'Horn switch (the horn output is C7 E021), fog light button press (only the lights-on state in 501)'],
-    ['?', '', 'Preload motor full calibration sweep (direction now shows in the ride height)'],
-    ['?', '', 'Cooling fan (needs the engine idling), odometer, oil and outside temperature, fuel level as a number'],
+    ['?', '', 'Horn switch and cooling fan: the manual lists both as chassis on/off items, numbers not matched yet. Fog light button press (only the lights-on state in 501)'],
+    ['?', '', 'Preload motor full calibration sweep (up and down are now known)'],
+    ['?', '', 'Odometer, oil and outside temperature, fuel level as a number'],
     ['?', '', 'Traction control acting: not seen (550 byte 6 reads 02 in Off-road)'],
     ['?', '', 'Values that move on their own: 569 byte 0, C7 E02B, 570 bytes 2 and 4, 540 byte 5'],
   ]],
@@ -755,6 +756,17 @@ class Elm {
     if (to === '33') await this.cmd('ATSHDB33F1');
     else { await this.cmd('ATSHDA' + to + 'F1'); await this.cmd('ATFCSH18DA' + to + 'F1'); await this.cmd('ATFCSD300000'); await this.cmd('ATFCSM1'); }
   }
+  // The chassis computer's on/off block (22 E000), read between dash rounds. Read-only, then back to listening.
+  // Byte i is item E001+i: byte 5 = E006 rear preload motor up, byte 6 = E007 rear preload motor down (Jan 1 starts).
+  async c7States() {
+    try {
+      await this.clearFilters();
+      for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1']) await this.cmd(c);
+      await this.scanTarget('C7');
+      const r = await this.scanAsk(0xE000);
+      return r.pos || null;
+    } finally { for (const c of ['ATCAF0', 'ATCFC0', 'ATSP6', 'ATH1', 'ATS1']) { try { await this.cmd(c); } catch (e) {} } }
+  }
   async scanAsk(did) {
     const r = await this.rawAsk('0322' + hex(did, 4));
     if (r.data) return r.data[0] === (did >> 8) && r.data[1] === (did & 255) ? {pos: r.data.slice(2), from: r.from, raw: r.raw} : {raw: r.raw};
@@ -996,7 +1008,7 @@ class DemoTransport {
         return this.out(fr.map(f => '18 DA F1 C7 ' + f.map(x => hex(x)).join(' ')).join('\r') + '\r\r>');
       }
       if (did === 'E000') { // pretend on/off block: byte 9 flashes like an indicator lamp
-        const b = Array(52).fill(0); b[3] = b[4] = 1; b[9] = Math.floor(Date.now() / 700) % 2;
+        const b = Array(52).fill(0); b[3] = b[4] = 1; b[9] = Math.floor(Date.now() / 700) % 2; if (this.pre) b[this.pre === 'up' ? 5 : 6] = 1; // pretend preload motor (tests)
         const msg = [0x62, 0xE0, 0x00, ...b], fr = [[0x10 | (msg.length >> 8), msg.length & 255, ...msg.slice(0, 6)]];
         for (let i = 6, n = 1; i < msg.length; i += 7, n++) fr.push([0x20 | (n & 15), ...msg.slice(i, i + 7)]);
         return this.out(fr.map(f => '18 DA F1 C7 ' + f.map(x => hex(x)).join(' ')).join('\r') + '\r\r>');
@@ -1307,6 +1319,7 @@ async function watch(forced) {
         setState('Watching', 'on');
       }
     }
+    if (mode === 'dash' && live() && !S.recovering && elm.c7States) { try { const b = await elm.c7States(); if (b && b.length >= 7) { const up = !!b[5], down = !!b[6]; dashFeed('put', 'preUp', up); dashFeed('put', 'preDown', down); const k = up ? 'up' : down ? 'down' : 'off'; if (k !== S.preState) { if (S.preState != null || k !== 'off') logLine('# PRELOAD MOTOR ' + k.toUpperCase() + ' (C7 E006 up ' + hex(b[5]) + ', E007 down ' + hex(b[6]) + ')'); S.preState = k; } } } catch (e) {} }
     if (mode === 'dash' && performance.now() - (S.engAt || 0) > 20000 && live() && !S.recovering) { S.engAt = performance.now(); try { const o = decodeObd(await elm.obd([0x05, 0x0F])); if (o.coolant != null) dashFeed('put', 'coolant', o.coolant); if (o.intake != null) dashFeed('put', 'intake', o.intake); } catch (e) {} }
     if (performance.now() - lastV > 15000 && live() && !S.recovering) { lastV = performance.now(); const v = await elm.voltage(); setVolt(v); }
   }

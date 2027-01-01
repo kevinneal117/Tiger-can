@@ -157,6 +157,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
         <div class="lamp txt g" id="l-cruise">Cruise</div>
         <div class="lamp txt a" id="l-grips">Grips</div>
         <div class="lamp txt a" id="l-seat">Seat</div>
+        <div class="lamp txt a" id="l-pre">Preload</div>
       </div>
       <div class="meta"><span class="chip" id="src">Pretend ride</span><b id="clock">--:--</b></div>
       <div class="lamp turn g" id="l-right" aria-label="Right turn"><svg viewBox="0 0 24 24"><path d="M22 12 13 4v5H2v6h11v5z"/></svg></div>
@@ -634,6 +635,7 @@ function draw() {
   cls('l-brake', 'on', lampOn('brake')); cls('l-stop', 'on', lampOn('stop')); cls('l-stand', 'on', lampOn('stand')); cls('l-clutch', 'on', lampOn('clutch'));
   { const m = val('mode'), nm = {0x11: 'Rain', 0x22: 'Road', 0x33: 'Sport', 0x44: 'Off-road'}[m]; cls('l-mode', 'on', fresh('mode', 30000) && !!nm); text('l-mode', nm || 'Mode'); }
   cls('l-cruise', 'on', lampOn('cruise') || lampOn('cruiseArm', 20000) || lampOn('cruiseSet', 20000)); text('l-cruise', lampOn('cruise') || lampOn('cruiseSet', 20000) ? 'Cruise set' : 'Cruise'); cls('l-grips', 'on', fresh('grips', staleMs * 2) && val('grips') > 0);
+  cls('l-pre', 'on', lampOn('preUp', 8000) || lampOn('preDown', 8000)); text('l-pre', lampOn('preUp', 8000) ? 'Preload up' : lampOn('preDown', 8000) ? 'Preload down' : 'Preload');
   cls('l-seat', 'on', fresh('seat', staleMs * 2) && val('seat') > 0); text('l-seat', ['Seat', 'Seat L', 'Seat H'][val('seat')] || 'Seat');
   text('l-grips', ['Grips', 'Grips L', 'Grips M', 'Grips H'][val('grips') & 3] || 'Grips'); // 501 byte 4 top bits: 08 off, 28 low, 48 medium, 68 high (Kevin's test, 1 Jan 2027)
   // clock
