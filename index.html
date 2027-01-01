@@ -216,6 +216,8 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <h2 style="margin-top:14px">Guided switch test</h2>
     <p class="note">One action per test. The list starts with what isn't found yet; the ones marked known were already decoded from the bike's own messages in December. The start button isn't here because pressing it cranks the engine; it's in Test one thing. The page tells you each step with a countdown (and says it aloud if the phone allows), watches the chassis computer's on/off block several times a second, and shows what changed during your action. Read questions only. Ignition on; no scan needed first.</p>
     <div class="row" style="margin-top:8px"><select id="testAct" aria-label="Which action"></select><button id="testBtn" class="pri" disabled>Start the test</button></div>
+    <div class="row" style="margin-top:12px"><button id="rideWatchBtn" disabled>Ride watch (suspension)</button></div>
+    <p class="note"><b>Ride watch:</b> for the automatic preload. To catch the preload calibration (the adjuster runs through its whole range): connect the scanner, tap Ride watch with the ignition still off, then switch the ignition on, don't start the engine, keep the bike still, and wait until the suspension light stops flashing. It keeps asking until the chassis computer answers. To catch it adjusting on a ride, carry on: start the engine and ride. It reads the chassis computer's on/off block (between every other question, so the preload motor shows) and one item from each of its other ranges over and over for up to 30 minutes, logging every change, with nothing to tap while riding. The phone has to stay unlocked with the screen on and this page showing, or it pauses the page. It replaces the normal bus logging for that ride. Tap Stop watching when you're parked again, then Share log.</p>
     <div id="testBanner" style="display:none;margin-top:10px;padding:16px;border-radius:12px;background:#000;color:#fff;border:3px solid #fff;font-size:1.5em;font-weight:700;line-height:1.3;text-align:center"></div>
     <p class="note"><b>Watch what answered:</b> after a scan, reads the items that answered in the last scan (kept on this phone) over and over until you tap Stop watching, and puts the ones that change at the top. Read questions only. Do one thing per run: start it, wait ten seconds, do the one thing (for example push the back down and hold it), then tap Stop watching. A full round takes about 6 seconds, so hold the action at least 8 seconds. <b>Fast</b> reads only the chassis computer's E000 block, which holds all 52 on/off states, several times a second, so short presses and flashing lamps show up.</p>
     <div id="scanOut" style="margin-top:10px"></div>
@@ -1072,7 +1074,7 @@ function render() {
 setInterval(render, 250);
 
 function enable(on) {
-  for (const id of ['startBtn', 'obdBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'absBtn', 'dashBtn', 'rollBtn', 'scanBtn', 'testBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
+  for (const id of ['startBtn', 'obdBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'absBtn', 'dashBtn', 'rollBtn', 'scanBtn', 'testBtn', 'rideWatchBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
   try { $('watchBtn').disabled = !on || !SCAN.last?.to; } catch (e) {}
   $('sendBtn').disabled = !on;
   $('connectBtn').textContent = S.tr ? 'Disconnect' : 'Connect';
@@ -1469,7 +1471,7 @@ const MORE = {busy: false, tbStop: false};
 function moreShow(title, rows, note) {
   $('moreOut').innerHTML = `<p class="note"><b>${esc(title)}</b></p>` + (rows.length ? '<table><tbody>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
 }
-function moreButtons(on) { for (const id of ['ffBtn', 'o2Btn', 'absBtn', 'dashBtn', 'rollBtn', 'diagBtn', 'scanBtn', 'testBtn']) $(id).disabled = !on || !S.elm; $('tbBtn').disabled = !S.elm || (!on && !MORE.tb); }
+function moreButtons(on) { for (const id of ['ffBtn', 'o2Btn', 'absBtn', 'dashBtn', 'rollBtn', 'diagBtn', 'scanBtn', 'testBtn', 'rideWatchBtn']) $(id).disabled = !on || !S.elm; $('tbBtn').disabled = !S.elm || (!on && !MORE.tb); }
 async function moreRun(name, fn) {
   if (!S.elm || MORE.busy) return;
   await stopAll(); MORE.busy = true; moreButtons(false);
@@ -1678,9 +1680,9 @@ const IW = {on: false, stop: false};
 const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from the bike's own messages?]
   ['horn', 'Horn', 'Press and hold the horn', 'Let go of the horn', 10],
   ['kill', 'Kill switch (also shows the fuel pump priming)', 'Move the kill switch to STOP', 'Move it back to RUN', 8],
-  ['squat', 'Push the back down', 'Push the back of the bike down and hold it', 'Let it come back up', 10],
-  ['sit', 'Sit on the bike', 'Sit on the bike and stay still', 'Get off the bike', 12],
-  ['preload', 'Suspension load setting', 'On the dash, change the suspension load setting one step (for example rider only to rider and luggage)', 'Change it back', 20],
+  ['squat', 'Push the back down (ride height)', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 0, 'analog'],
+  ['sit', 'Sit on the bike (ride height)', 'Sit on the bike and stay still', 'Get off the bike', 12, 0, 'analog'],
+  ['damping', 'Suspension damping (comfort, normal, sport)', 'On the dash, change the suspension damping one step (for example normal to sport)', 'Change it back to where it was', 20, 0, 'analog'],
   ['cruise', 'Cruise control on/off button', 'Press the cruise control on/off button once', 'Press it once more to switch cruise off', 8],
   ['cancel', 'Indicator cancel button', 'With the left indicator already on, press the cancel button once', 'Leave it', 8],
   ['seat', 'Heated seat button', 'Press the heated seat button once', 'Leave it', 8],
@@ -1699,12 +1701,17 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['stand', 'Sidestand (wired to the engine computer, so the chassis block should not change)', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
+// the suspension tests watch one item from every chassis computer range found on Jan 1, since damping and preload values may not be in the on/off block
+// analog-looking blocks (multi-byte values): for ride height and damping, read over and over
+const ANALOG_DIDS = [0xE100, 0xE300, 0xE3FF, 0xE200, 0xE401, 0xE402, 0xE403, 0xEF00];
+const WIDE_DIDS = [0xE000, 0xE100, 0xE200, 0xE300, 0xE401, 0xE402, 0xE403, 0xE501, 0xE601, 0xE701, 0xE702, 0xE703, 0xE800, 0xE802, 0xE900, 0xEF00, 0xEF01, 0xEF02, 0xEF03, 0xF301, 0xF302, 0xF303];
 $('testAct').innerHTML = '<optgroup label="Not found yet">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup><optgroup label="Already known from the bike\'s messages (optional)">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)} (known)</option>`).join('') + '</optgroup>';
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
+$('rideWatchBtn').onclick = () => { if (IW.on) { IW.stop = true; return; } watchRun({to: 'C7', fast: false, dids: WIDE_DIDS.slice(1).flatMap(d => [0xE000, d]), maxMs: 1800000}); }; // the on/off block (motor outputs) is read between every other item
 $('testBtn').onclick = () => {
   if (IW.on) { IW.stop = true; return; }
   const a = TEST_ACTS.find(x => x[0] === $('testAct').value); if (!a) return;
-  watchRun({to: 'C7', fast: true, name: a[1], steps: [['still', 'Stay still, don\'t touch anything', 10], ['now', 'NOW: ' + a[2] + (/hold/i.test(a[2]) ? ' (keep holding)' : ''), a[4]], ['after', a[3], 6]]});
+  watchRun({to: 'C7', fast: !a[6], dids: a[6] === 'wide' ? WIDE_DIDS : a[6] === 'analog' ? ANALOG_DIDS : null, name: a[1], steps: [['still', 'Stay still, don\'t touch anything', 10], ['now', 'NOW: ' + a[2] + (/hold/i.test(a[2]) ? ' (keep holding)' : ''), a[4]], ['after', a[3], 6]]});
 };
 // names found so far for the chassis computer's live items (Kevin's tests, Jan 1)
 const ITEM_NAMES = {C7: {0xE000: 'all 52 on/off states', 0xE008: 'windscreen motor down, likely (on 4 s while the screen lowered)', 0xE009: 'windscreen motor up, likely (on 4 s while the screen rose; also blips on at the end of the down run)', 0xE00A: 'left indicator, likely a lamp output', 0xE00B: 'left indicator, likely a lamp output', 0xE00E: 'right indicator, likely a lamp output', 0xE00F: 'right indicator, likely a lamp output', 0xE001: 'fuel pump, likely (2 s on when the kill switch goes to RUN)', 0xE020: 'fuel pump, likely (2 s on when the kill switch goes to RUN)', 0xE021: 'horn', 0xE02B: 'toggles by itself, not yet known'}};
@@ -1712,7 +1719,7 @@ $('watchBtn').onclick = () => { if (IW.on) { IW.stop = true; $('watchBtn').textC
 async function watchRun(opts) {
   if (!S.elm || MORE.busy || (!opts && !SCAN.last?.to)) return;
   const fast = opts ? opts.fast : $('watchFast').checked && SCAN.last.to === 'C7';
-  const to = opts ? opts.to : SCAN.last.to, dids = fast ? Array.from({length: 52}, (_, i) => 0xE001 + i) : SCAN.last.dids, elm = S.elm, first = {}, last = {}, changed = new Map(), out = $('scanOut');
+  const to = opts ? opts.to : SCAN.last.to, dids = fast ? Array.from({length: 52}, (_, i) => 0xE001 + i) : (opts && opts.dids) || SCAN.last.dids, elm = S.elm, first = {}, last = {}, changed = new Map(), out = $('scanOut');
   await stopAll(); IW.on = true; IW.stop = false; MORE.busy = true; moreButtons(false); $('scanBtn').disabled = true;
   $('watchBtn').textContent = 'Stop watching'; $('watchBtn').disabled = false; $('testBtn').textContent = 'Stop the test'; $('testBtn').disabled = false;
   const at = {}, phase = {name: 'still', t: 0}, banner = $('testBanner');
@@ -1740,10 +1747,10 @@ async function watchRun(opts) {
           banner.style.borderColor = col;
           while (!IW.stop && Date.now() < end) { banner.innerHTML = `<div style="color:${col}">${esc(text)}</div><div style="color:${col};font-size:2.6em;font-weight:800;margin-top:6px">${Math.ceil((end - Date.now()) / 1000)} s</div>`; await sleep(200); }
         }
-        phase.name = 'done'; IW.stop = true;
+        if (!IW.stop) phase.name = 'done'; IW.stop = true;
       })();
     }
-    while (!IW.stop && S.elm && Date.now() - t0 < 900000) {
+    while (!IW.stop && S.elm && Date.now() - t0 < ((opts && opts.maxMs) || 900000)) {
       if (fast) {
         const r = await elm.scanAsk(0xE000);
         if (r.pos) r.pos.slice(0, 52).forEach((x, i) => {
@@ -1769,7 +1776,7 @@ async function watchRun(opts) {
         await sleep(20);
       }
       rounds++;
-      show(`Watching ${dids.length} items on ${to}: round ${rounds}, ${changed.size} changing. Tap Stop watching when you're done (it stops by itself after 15 minutes).`);
+      show(`Watching ${dids.length} items on ${to}: round ${rounds}, ${changed.size} changing. Tap Stop watching when you're done (it stops by itself after ${Math.round(((opts && opts.maxMs) || 900000) / 60000)} minutes).`);
     }
   } catch (e) { logLine('# WATCH problem: ' + errText(e)); }
   finally {
