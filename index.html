@@ -378,7 +378,7 @@ const ADDR_LIST = [
   ]],
   ['Known: lights and readings', [
     ['501', 'byte 1', 'Lights on: 04 left turn, 08 right turn, 0C hazards, 10 fog lights'],
-    ['501', 'byte 4', 'Heated grips: 09 off, 69 and 49 for two of the levels (the Heated grips levels test pins all four)'],
+    ['501', 'byte 4', 'Heated grips level, top 3 bits: 08 off, 28 low, 48 medium, 68 high (Jan 1). Shown on the dash'],
     ['555', 'byte 0 bit 0, byte 2', 'High beam lamp on (42 to 43, and 03 to 04)'],
     ['500', 'byte 7', 'Brake lights: 01 off, 05 on'],
     ['518', 'bytes 0-1 / 2-3', 'Engine rpm (÷4) / speed shown on the dash (÷10, km/h)'],
@@ -415,9 +415,9 @@ const ADDR_LIST = [
   ]],
   ['Not found yet', [
     ['?', '', 'Cruise Set and Reset buttons: nothing in 500 to 57F with the engine off (Jan 1). Retry with the engine running'],
-    ['?', '', 'Heated seat high / low: not in the chassis on/off block. The Heated seat levels test looks in every chassis block'],
-    ['?', '', 'Heated grips: all four levels (the Heated grips levels test logs 501 byte 4 at each)'],
-    ['?', '', 'Kill switch position, start button, horn switch (the horn output is C7 E021)'],
+    ['?', '', 'Heated seat high / low: in none of the chassis computer\'s blocks (Jan 1). Likely on the bike messages near the grips; the Heated seat levels test watches 500 to 57F'],
+    ['?', '', 'Kill switch position: not in the chassis computer, only its fuel pump prime shows (Jan 1). The Kill switch test watches 500 to 57F'],
+    ['?', '', 'Start button, horn switch (the horn output is C7 E021), indicator cancel press (only the lamps stopping shows)'],
     ['?', '', 'Preload motor and its calibration sweep (the Ride watch catches it at switch-on)'],
     ['?', '', 'Cooling fan (needs the engine idling), odometer'],
     ['?', '', 'Fog light button press (only the lights-on state in 501)'],
@@ -1296,11 +1296,14 @@ const STOPPED_STEPS = [
 // single tests only, not part of the full stopped run
 const ONE_ONLY_STEPS = [
   {name: 'Sidestand', kind: 'toggle', go: 'With the bike on its centre stand or held upright, fold the sidestand up', end: 'Put the sidestand back down'},
-  {name: 'Kill switch', kind: 'toggle', go: 'With the engine off, move the kill switch to stop', end: 'Move the kill switch back to run'},
+  // not in the chassis computer (1 Jan 2027: only the fuel pump prime shows); watched on the bike messages, STOP then RUN, twice
+  {name: 'Kill switch', kind: 'once', watch: 'fogcap', steps: [['STOP', 'Move the kill switch to STOP'], ['RUN', 'Move the kill switch back to RUN'], ['STOP', 'Move the kill switch to STOP again'], ['RUN', 'Move it back to RUN again']].map(([pos, go], k) => ({name: `Kill ${pos} ${k < 2 ? 1 : 2}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
   // Kevin, 1 Jan 2027: cruise has two buttons, Set and Reset. One button per test, pressed twice with a quiet gap, watching 500-57F without a break
   ...[['Set', 'SET'], ['Reset', 'RESET']].map(([b, lab]) => ({name: `Cruise ${b} button`, kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Cruise ${b} press ${n}`, kind: 'once', go: `Press the cruise ${lab} button once and let go`, end: 'Hands off'}))})),
   // Kevin, 1 Jan 2027: grips have off, low, medium and high; one level per step, 501 byte 4 logged after each
+  // the dash shows the seat heat symbol, so the seat level should be broadcast like the grips; the chassis computer's blocks showed nothing (1 Jan 2027)
+  {name: 'Heated seat levels', kind: 'once', watch: 'fogcap', steps: [['high', 'Press the heated seat button once, for high'], ['low', 'Press it once more, for low'], ['off', 'Turn the seat heat off']].map(([lv, go]) => ({name: `Seat ${lv}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Heated grips levels', kind: 'once', watch: 'fogcap', steps: [['low', 'Turn the heated grips on, to low'], ['medium', 'Turn the heated grips up one level, to medium'], ['high', 'Turn the heated grips up one level, to high'], ['off', 'Turn the heated grips off']].map(([lv, go]) => ({name: `Grips ${lv}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Damping mode', kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Damping change ${n} (${n === 1 ? 'one step' : 'back'})`, kind: 'once', go: n === 1 ? 'On the dash, move the suspension damping one step either way (it has 9 steps)' : 'Change the damping back to where it was', end: 'Hands off'}))},
   {name: 'Start button', kind: 'press', go: 'In neutral, press the start button and let the engine start', end: 'Let go of the start button. Leaving it idling or switching it off are both fine'},
@@ -1357,7 +1360,11 @@ async function gStep(tok, set, i, n, st, stopped) {
     logLine(`# STEP ${i}/${n} END: ${st.name}. ${st.end}`);
     gShow(null, 'Quiet', '', 'Touch nothing until the next step.');
     await gWait(tok, 6000, stopped);
-    if (st.show) { const e = S.ids.get(st.show[0]), v = e && e.data[st.show[1]]; logLine(`# STEP ${i}/${n} VALUE: ${st.name}: ${hex(st.show[0], 3)} byte ${st.show[1]} = ${v == null ? 'not heard' : hex(v)}`); }
+    if (st.show) {
+      const e = S.ids.get(st.show[0]), v = e && e.data[st.show[1]]; logLine(`# STEP ${i}/${n} VALUE: ${st.name}: ${hex(st.show[0], 3)} byte ${st.show[1]} = ${v == null ? 'not heard' : hex(v)}`);
+      // what every 500-57F message held once the step settled, so the end of the test can list the bytes that differ from step to step
+      G.snaps.push([st.name, new Map([...S.ids].filter(([id]) => id >= 0x500 && id < 0x580).map(([id, x]) => [id, [...x.data]]))]);
+    }
     return;
   }
   for (const c of ['3', '2', '1']) { gShow(null, null, c, null); say(c); await gWait(tok, 1000, stopped); }
@@ -1383,6 +1390,7 @@ async function guided(set, one) {
   $('guide').classList.add('show');
   try { if (navigator.wakeLock) G.wake = await navigator.wakeLock.request('screen'); } catch (e) { G.wake = null; }
   if (S.watchMode !== G.wmode) watch(G.wmode);
+  G.snaps = [];
   logLine(`# GUIDED START: ${label.toLowerCase()}, ${steps.length} steps. ${G.voice ? 'Speaking through the phone audio.' : 'No speech in this browser, so the steps are on screen only.'}`);
   let i = 0, why = 'finished';
   try {
@@ -1405,6 +1413,15 @@ async function guided(set, one) {
     if (tok === G.token) {
       G.on = false; $('guide').classList.remove('show');
       try { G.wake && G.wake.release(); } catch (e) {} G.wake = null;
+      if (G.snaps && G.snaps.length > 1) { // bytes that took more than one settled value across the steps (the 500 counter, bytes 4-5, left out)
+        const diff = [];
+        for (const [id, d0] of G.snaps[0][1]) for (let b = 0; b < d0.length; b++) {
+          if (id === 0x500 && (b === 4 || b === 5)) continue;
+          const vs = G.snaps.map(([, m]) => m.get(id)?.[b]);
+          if (new Set(vs).size > 1) diff.push(`${hex(id, 3)} byte ${b}: ` + G.snaps.map(([nm], k) => `${nm} ${vs[k] == null ? '?' : hex(vs[k])}`).join(', '));
+        }
+        logLine('# STEP VALUES THAT DIFFER: ' + (diff.length ? diff.join('; ') : 'none'));
+      }
       logLine(`# GUIDED END: ${why} after ${i} of ${steps.length} steps.`);
       alertBox(`Guided test ${why} after ${i} of ${steps.length} steps. The steps are marked in the log as STEP lines. Watching carries on until you tap Stop.`);
     }
@@ -1737,13 +1754,15 @@ const IW = {on: false, stop: false};
 // Guided switch tests: one rider action each; the page only listens (read questions to the chassis computer)
 const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from the bike's own messages?]
   ['horn', 'Horn', 'Press and hold the horn', 'Let go of the horn', 10, 1, '', '', [0xE021]],
-  ['kill', 'Kill switch', 'Move the kill switch to STOP', 'Move it back to RUN', 8, 0, '', 'Kill switch on RUN, then keep still', [0xE001, 0xE020]],
+  ['kill', 'Kill switch', '', '', 0, 0, 'bus', '', [], 'Kill switch'],
+  ['killc7', 'Kill switch, chassis computer', 'Move the kill switch to STOP', 'Move it back to RUN', 8, 1, '', 'Kill switch on RUN, then keep still', [0xE001, 0xE020]],
   ['squat', 'Push the back down', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 1, 'analog'],
   ['sit', 'Sit on the bike', 'Sit on the bike and stay still', 'Get off the bike', 12, 1, 'analog'],
   ['joyin', 'Joystick press', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 1, 'e4', 'Stay on the main dash screen and keep still'],
   ['damping', 'Damping', '', '', 0, 1, 'bus', '', [], 'Damping mode'],
   ['cancel', 'Indicator cancel', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
-  ['seat', 'Heated seat levels', 'Press the heated seat button once, so the seat heat symbol comes on', 'Press it until the seat heat is off again', 15, 0, 'wide', 'Check the seat heat is off, then keep still'],
+  ['seat', 'Heated seat levels', '', '', 0, 0, 'bus', '', [], 'Heated seat levels'],
+  ['seatc7', 'Heated seat, chassis computer', 'Press the heated seat button once', 'Turn the seat heat off', 12, 1, 'wide', 'Check the seat heat is off, then keep still', []],
   ['screenup', 'Screen up', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 1, '', 'Lower the screen all the way first, then keep still', [0xE009]],
   ['screendown', 'Screen down', 'Hold the screen button to lower it until it stops at the bottom', 'Let go of the button', 12, 1, '', 'Raise the screen all the way first, then keep still', [0xE008]],
   ['left', 'Left indicator', 'Switch the left indicator on', 'Cancel the indicator', 8, 1],
@@ -1781,7 +1800,7 @@ function fillTestLists() {
   $('gFull').style.display = all ? '' : 'none';
 }
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
-const ONE_TO_FIND = ['Heated grips levels', 'Kill switch', 'Cruise Set button', 'Cruise Reset button', 'Start button'];
+const ONE_TO_FIND = ['Heated seat levels', 'Heated grips levels', 'Kill switch', 'Cruise Set button', 'Cruise Reset button', 'Start button'];
 $('showKnown').onchange = fillTestLists;
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
@@ -1793,7 +1812,7 @@ $('testBtn').onclick = () => {
     const st = ONE_ONLY_STEPS.find(x => x.name === a[9]); if (!st) return;
     $('gOne').value = st.name; guided(null, st); return;
   }
-  if (a[0] === 'seat') { // Kevin, 1 Jan 2027: the seat has high and low; first press high, second low, then off
+  if (a[0] === 'seatc7') { // Kevin, 1 Jan 2027: the seat has high and low; first press high, second low, then off
     return watchRun({to: 'C7', fast: false, multi: true, dids: SEAT_DIDS, name: a[1], expect: [], steps: [
       ['still', 'Check the seat heat is off, then keep still (the test starts in 15 s)', 15],
       ['high', 'NOW: Press the heated seat button once, for high', 12],

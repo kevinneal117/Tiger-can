@@ -624,6 +624,7 @@ function draw() {
   cls('l-high', 'on', lampOn('high')); cls('l-fog', 'on', lampOn('fog'));
   cls('l-brake', 'on', lampOn('brake')); cls('l-stand', 'on', lampOn('stand')); cls('l-clutch', 'on', lampOn('clutch'));
   cls('l-cruise', 'on', lampOn('cruise')); cls('l-grips', 'on', fresh('grips', staleMs * 2) && val('grips') > 0);
+  text('l-grips', ['Grips', 'Grips L', 'Grips M', 'Grips H'][val('grips') & 3] || 'Grips'); // 501 byte 4 top bits: 08 off, 28 low, 48 medium, 68 high (Kevin's test, 1 Jan 2027)
   // clock
   const d = new Date(); text('clock', d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}));
   if (Math.random() < .02) store.set('tigerdash.trip', String(trip));
