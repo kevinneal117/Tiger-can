@@ -213,7 +213,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
       <select id="scanWho" aria-label="Which computer"><option value="ecu">Engine computer</option><option value="C7">Chassis computer (C7)</option></select>
     </div>
     <div class="row" style="margin-top:8px"><button id="scanBtn" disabled>Start the scan</button><button id="watchBtn" disabled>Watch what answered</button><button class="shareLog pri">Share log</button></div>
-    <p class="note"><b>Watch what answered:</b> after a scan, reads the items that answered over and over until you tap Stop watching, and puts the ones that change at the top. Read questions only. Do one thing per run: start it, wait ten seconds, do the one thing (for example push the back down and hold it), then tap Stop watching.</p>
+    <p class="note"><b>Watch what answered:</b> after a scan, reads the items that answered in the last scan (kept on this phone) over and over until you tap Stop watching, and puts the ones that change at the top. Read questions only. Do one thing per run: start it, wait ten seconds, do the one thing (for example push the back down and hold it), then tap Stop watching.</p>
     <div id="scanOut" style="margin-top:10px"></div>
   </div>
   <div class="card">
@@ -1063,6 +1063,7 @@ setInterval(render, 250);
 
 function enable(on) {
   for (const id of ['startBtn', 'obdBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'absBtn', 'dashBtn', 'rollBtn', 'scanBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
+  try { $('watchBtn').disabled = !on || !SCAN.last?.to; } catch (e) {}
   $('sendBtn').disabled = !on;
   $('connectBtn').textContent = S.tr ? 'Disconnect' : 'Connect';
 }
@@ -1605,7 +1606,7 @@ $('dashBtn').onclick = () => moreRun('Dash details', async elm => {
   } finally { try { await elm.scanClose(); } catch (e) {} }
   moreShow('Dash details', rows, !answered ? 'The dash didn\'t answer. Check the ignition is on, then save the log and send it to me.' : locked ? 'TigerTool unlocks the dash before reading these. This page doesn\'t, so the locked ones stay unread for now.' : 'Read only; nothing on the dash was changed.');
 });
-const SCAN = {on: false, stop: false};
+const SCAN = {on: false, stop: false, last: (() => { try { return JSON.parse(localStorage.getItem('tigercan.lastScan') || 'null'); } catch (e) { return null; } })()}; // the last scan's answers are kept on this phone, so Watch works on the next visit without scanning again
 $('scanBtn').onclick = async () => {
   if (SCAN.on) { SCAN.stop = true; $('scanBtn').textContent = 'Stopping…'; return; }
   if (!S.elm || MORE.busy) return;
@@ -1645,7 +1646,8 @@ $('scanBtn').onclick = async () => {
       if (asked % 8 === 0 || r.pos) show(`Asked ${asked} of ${dids.length} (item ${hex(did, 4)}). ${found.length} answered so far.`);
       await sleep(30);
     }
-    SCAN.last = found.length ? {to: /^[0-9A-F]{2}$/.test(pick) ? pick : (elm.scanTo || null), dids: found.slice(0, 80).map(f => f.did)} : null;
+    SCAN.last = found.length ? {to: /^[0-9A-F]{2}$/.test(pick) ? pick : (elm.scanTo || null), dids: found.slice(0, 80).map(f => f.did)} : SCAN.last;
+    try { if (found.length) localStorage.setItem('tigercan.lastScan', JSON.stringify(SCAN.last)); } catch (e) {}
     const negTxt = Object.entries(negs).map(([c, n]) => `${n} refused (${c} ${NRC[parseInt(c, 16)] || ''})`.replace(' )', ')')).join(', ');
     const sum = `${SCAN.stop ? 'Stopped' : 'Finished'} after ${asked} of ${dids.length} items in ${span(Date.now() - t0)}. ${found.length} answered${negTxt ? ', ' + negTxt : ''}${silent ? `, ${silent} got no reply` : ''}.`;
     const live = rng === 'probe' ? [...new Set([...(SCAN.alive || []), ...found.map(f => hex(f.did >> 8))])].sort() : null;
