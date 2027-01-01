@@ -876,6 +876,7 @@ class DemoTransport {
       [0x3A4, [0x5C, 0x01, 0, 0]],
       [0x500, [0, 6 + Math.floor(t / 30) % 2, 0, 0, cnt, 1, 0, 1]],
       [0x501, [0, 0, 0, 0xD7, 0x09, 0, 0xFF, 0xFF]],
+      [0x567, [0x55, 0x55, this.cancel ? 0x59 : 0x55, 0x95, 0x0A, 0, 0xEB, 0x08]],
       ...(Math.floor(t * 25) % 25 === 0 ? [[0x600, [Math.floor(t) % 2 ? 0x10 : 0x00, 0x8C, 0x3C, 0x00, 0, 0, 0, 0]]] : []),
     ];
   }
@@ -1091,6 +1092,14 @@ function onFrame(f) {
   e.data = f.data; e.count++; e.last = now;
   if (f.id === 0x500 && f.data.length >= 8) S.last.damp = f.data[1];
   dashFeed('feed', f.id, f.data);
+  if (G.on && G.cube && f.id === 0x567 && f.data.length >= 4) { // fast cube watch: every 2-bit field that goes to 10 (pressed), stamped with the step it came in
+    const p = G.cubePrev;
+    if (p) for (let b = 0; b < Math.min(4, f.data.length, p.length); b++) for (let k = 0; k < 4; k++) {
+      const v = (f.data[b] >> (2 * k)) & 3, pv = (p[b] >> (2 * k)) & 3;
+      if (v === 2 && pv !== 2) { G.cubeHits.push(`${G.cur}: byte ${b} bits ${2 * k}-${2 * k + 1}`); logLine(`# CUBE PRESS: ${G.cur}: 567 byte ${b} bits ${2 * k}-${2 * k + 1} went to 10`); }
+    }
+    G.cubePrev = f.data;
+  }
   if (f.id === 0x518 || f.id === 0x540) { const v = KNOWN[f.id].decode(f.data); if (v) { Object.assign(S.last, v); if (f.id === 0x518) S.last.kmhAt = Date.now(); } }
   dirty = true;
 }
@@ -1223,11 +1232,12 @@ async function watch(forced) {
     const id = parseInt($('oneId').value, 16);
     if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }
     plan = () => [{f: {id}, ms: 3000}];
-  } else if (mode === 'fogcap') plan = () => [{f: {cf: 0x500, cm: 0x780}, ms: 20000}]; // 500-57F without a break (501, 555, 567, 570), so a short press isn't missed
+  } else if (mode === 'cube') plan = () => [{f: {id: 0x567}, ms: 20000}]; // the left switch cube alone, every frame, so a short press isn't missed
+  else if (mode === 'fogcap') plan = () => [{f: {cf: 0x500, cm: 0x780}, ms: 20000}]; // 500-57F without a break (501, 555, 567, 570), so a short press isn't missed
   else if (mode === 'tpms') plan = () => [6, 0, 1, 2, 3, 4, 5, 7].map(block => ({f: {block}, ms: block === 6 ? 2500 : 1500})); // every range, 600-6FF (where TigerTool hears the tyre sensors) a little longer: on a keyless bike the pressures may be elsewhere
   else if (mode === 'discover') plan = () => [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500}));
   else plan = () => { const ids = [...S.ids.keys()].sort((a, b) => a - b); return ids.length ? ids.map(id => ({f: {id}, ms: 400})) : [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500})); };
-  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : mode === 'tpms' ? 'every ID range in turn, looking for tyre pressures' : mode === 'fogcap' ? 'IDs 500 to 57F without a break (switch cube and lights), for the fog button test' : $('mode').selectedOptions[0].text));
+  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : mode === 'tpms' ? 'every ID range in turn, looking for tyre pressures' : mode === 'cube' ? 'message 567 alone without a break (the left switch cube), for the fast cube test' : mode === 'fogcap' ? 'IDs 500 to 57F without a break (switch cube and lights), for the fog button test' : $('mode').selectedOptions[0].text));
   let lastV = performance.now();
   const live = () => run === S.run && S.elm === elm;
   while (live()) {
@@ -1306,7 +1316,7 @@ const ONE_ONLY_STEPS = [
   // Kevin, 1 Jan 2027: grips have off, low, medium and high; one level per step, 501 byte 4 logged after each
   // the dash shows the seat heat symbol, so the seat level should be broadcast like the grips; the chassis computer's blocks showed nothing (1 Jan 2027)
   // the cancel press is a left switch cube button, so watch the bike messages (567 is the cube); left indicator on, then cancel, twice
-  {name: 'Indicator cancel', kind: 'once', watch: 'fogcap', steps: [['on 1', 'Switch the left indicator on and leave it flashing'], ['cancel 1', 'Press the indicator cancel once'], ['on 2', 'Switch the left indicator on again'], ['cancel 2', 'Press the indicator cancel once']].map(([nm, go]) => ({name: `Indicator ${nm}`, kind: 'once', go, end: 'Hands off', show: [0x567, 1]}))},
+  {name: 'Indicator cancel', kind: 'once', watch: 'cube', steps: [['on 1', 'Switch the left indicator on and leave it flashing'], ['cancel 1', 'Press the indicator cancel once'], ['on 2', 'Switch the left indicator on again'], ['cancel 2', 'Press the indicator cancel once']].map(([nm, go]) => ({name: `Indicator ${nm}`, kind: 'once', go, end: 'Hands off'}))},
   {name: 'Heated seat levels', kind: 'once', watch: 'fogcap', steps: [['high', 'Press the heated seat button once, for high'], ['low', 'Press it once more, for low'], ['off', 'Turn the seat heat off']].map(([lv, go]) => ({name: `Seat ${lv}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Heated grips levels', kind: 'once', watch: 'fogcap', steps: [['low', 'Turn the heated grips on, to low'], ['medium', 'Turn the heated grips up one level, to medium'], ['high', 'Turn the heated grips up one level, to high'], ['off', 'Turn the heated grips off']].map(([lv, go]) => ({name: `Grips ${lv}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Damping mode', kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Damping change ${n} (${n === 1 ? 'one step' : 'back'})`, kind: 'once', go: n === 1 ? 'On the dash, move the suspension damping one step either way (it has 9 steps)' : 'Change the damping back to where it was', end: 'Hands off'}))},
@@ -1353,6 +1363,7 @@ async function gWait(tok, ms, stopped) {
   for (;;) { gCheck(tok, stopped); const left = end - Date.now(); if (left <= 0) return; await sleep(Math.min(200, left)); }
 }
 async function gStep(tok, set, i, n, st, stopped) {
+  G.cur = st.name;
   const holdMs = st.kind === 'toggle' ? 10000 : 8000, quietMs = st.kind === 'toggle' ? 10000 : 8000;
   const meta = `${set} · step ${i} of ${n}`;
   gShow(meta, st.go, '', 'Get ready.');
@@ -1394,7 +1405,7 @@ async function guided(set, one) {
   $('guide').classList.add('show');
   try { if (navigator.wakeLock) G.wake = await navigator.wakeLock.request('screen'); } catch (e) { G.wake = null; }
   if (S.watchMode !== G.wmode) watch(G.wmode);
-  G.snaps = [];
+  G.snaps = []; G.cube = G.wmode === 'cube'; G.cubePrev = null; G.cubeHits = []; G.cur = 'start';
   logLine(`# GUIDED START: ${label.toLowerCase()}, ${steps.length} steps. ${G.voice ? 'Speaking through the phone audio.' : 'No speech in this browser, so the steps are on screen only.'}`);
   let i = 0, why = 'finished';
   try {
@@ -1426,6 +1437,7 @@ async function guided(set, one) {
         }
         logLine('# STEP VALUES THAT DIFFER: ' + (diff.length ? diff.join('; ') : 'none'));
       }
+      if (G.cube) logLine('# CUBE PRESSES SEEN: ' + (G.cubeHits.length ? G.cubeHits.join('; ') : 'none'));
       logLine(`# GUIDED END: ${why} after ${i} of ${steps.length} steps.`);
       alertBox(`Guided test ${why} after ${i} of ${steps.length} steps. The steps are marked in the log as STEP lines. Watching carries on until you tap Stop.`);
     }
@@ -1781,6 +1793,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['rear', 'Rear brake', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
   ['gripslevels', 'Heated grips levels', '', '', 0, 1, 'bus', '', [], 'Heated grips levels'],
+  ['calib', 'Suspension calibration (engine start)', '', '', 0, 0, 'calib', '', []],
   ['cruiseset', 'Cruise Set (engine running)', '', '', 0, 0, 'bus', '', [], 'Cruise Set button'],
   ['cruisereset', 'Cruise Reset (engine running)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
   ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
@@ -1791,6 +1804,8 @@ const TEST = {on: false};
 // two-byte numbers found so far inside the chassis computer's number blocks (item:first byte)
 const WORD_NAMES = {C7: {'E300:22': 'ride height, likely the swingarm sensor (about 2820 at rest, 2400 pushed down, Jan 1)', 'E3FF:22': 'ride height again, in other units (about 3445 at rest, 2940 pushed down)'}};
 // heated seat: every chassis block that answered, without the long E300 ride height block, so a round takes about a second
+// suspension calibration at engine start: the on/off block (motor outputs), ride height and the E4 records, with the bike messages in between
+const CALIB_DIDS = [0xE000, 0xE300, 0xE000, 0xE3FF, 0xE000, 0xE401, 0xE402, 0xE403];
 const SEAT_DIDS = [0xE000, 0xE200, 0xE100, 0xE401, 0xE402, 0xE403, 0xE501, 0xE601, 0xE701, 0xE800, 0xE900, 0xEF03];
 const ANALOG_DIDS = [0xE100, 0xE300, 0xE3FF, 0xE200, 0xE401, 0xE402, 0xE403]; // EF00 left out: it is a counter
 const WIDE_DIDS = [0xE000, 0xE100, 0xE200, 0xE300, 0xE401, 0xE402, 0xE403, 0xE501, 0xE601, 0xE701, 0xE702, 0xE703, 0xE800, 0xE802, 0xE900, 0xEF01, 0xEF02, 0xEF03, 0xF301, 0xF302, 0xF303];
@@ -1816,6 +1831,12 @@ $('testBtn').onclick = () => {
   if (a[6] === 'bus') { // these show on the bike's own messages, not the chassis computer: run the Test one thing version, whose steps show on the Dash tab
     const st = ONE_ONLY_STEPS.find(x => x.name === a[9]); if (!st) return;
     $('gOne').value = st.name; guided(null, st); return;
+  }
+  if (a[0] === 'calib') { // Kevin, 1 Jan 2027: the suspension calibrates at the next engine start. Watch only: no calibrate or test command exists in this page
+    return watchRun({to: 'C7', fast: false, multi: true, bus: 800, dids: CALIB_DIDS, name: a[1], expect: [], maxMs: 300000, steps: [
+      ['still', 'On the stand, in the open air. Ignition on, engine off, keep still (the test starts in 20 s)', 20],
+      ['start', 'NOW: Start the engine and let it idle. Keep still while the suspension sets itself', 60],
+      ['after', 'Keep idling and keep still, nearly done', 30]]});
   }
   if (a[0] === 'seatc7') { // Kevin, 1 Jan 2027: the seat has high and low; first press high, second low, then off
     return watchRun({to: 'C7', fast: false, multi: true, dids: SEAT_DIDS, name: a[1], expect: [], steps: [
@@ -1865,6 +1886,11 @@ async function watchRun(opts) {
       })();
     }
     while (!IW.stop && S.elm && Date.now() - t0 < ((opts && opts.maxMs) || 900000)) {
+      if (opts && opts.bus && rounds > 0) { // listen to the bike's messages 500-57F for a moment between chassis rounds, then back to the chassis computer. Listening only
+        for (const c of ['ATCAF0', 'ATCFC0', 'ATSP6']) await elm.cmd(c);
+        const {ended} = await elm.startMonitor({cf: 0x500, cm: 0x780}); await Promise.race([ended, sleep(opts.bus)]); if (elm.monitoring) await elm.stopMonitor();
+        await elm.clearFilters(); for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1']) await elm.cmd(c); await elm.scanTarget(to);
+      }
       if (fast) {
         const r = await elm.scanAsk(0xE000);
         if (r.pos) r.pos.slice(0, 52).forEach((x, i) => {
