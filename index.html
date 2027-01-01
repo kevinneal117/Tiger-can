@@ -358,7 +358,7 @@ const KNOWN = {
   // from Kevin's ride logs of 9 Dec 2026 (checked 1 Jan 2027)
   0x274: {name: 'Lean angle (bytes 0-1)', decode: d => d.length >= 2 ? {lean: (le16(d, 0) - 32768) * 180 / 32768} : null},
   0x276: {name: 'Accelerometer', decode: d => d.length >= 6 ? {ax: le16(d, 0) - 2048, ay: le16(d, 2) - 2048, az: le16(d, 4) - 2048} : null},
-  0x550: {name: 'Range, fuel bars, battery', decode: d => d.length >= 5 ? {range: le16(d, 1), fuelBars: d[3], volts: d[4] / 10} : null},
+  0x550: {name: 'Range, fuel bars, battery, ride mode', decode: d => d.length >= 5 ? {range: le16(d, 1), fuelBars: d[3], volts: d[4] / 10, mode: d.length >= 8 ? d[7] : null} : null},
   0x530: {name: 'Twist grip, cruise lamp', decode: d => d.length >= 8 ? {grip: le16(d, 6) >> 5, cruiseOn: !!(d[6] & 1), cruiseSet: !!(d[6] & 2)} : null},
   0x210: {name: 'Brake pressures', decode: d => d.length >= 6 ? {front: le16(d, 0), rear: le16(d, 4)} : null},
   0x504: {name: 'Tyre pressures and temperatures', decode: d => d.length >= 6 ? {fp: d[0], ft: d[1], rp: d[2], rt: d[3], fs: d[4], rs: d[5]} : null},
@@ -388,7 +388,7 @@ const ADDR_LIST = [
     ['518', 'byte 6, bit 01', 'Clear while the start button is held and the engine cranks (F2), in both engine starts on Jan 1. The start button is the START end of the kill switch'],
     ['518', 'byte 6, bit 02', 'Kill switch on RUN: F1 on STOP, F3 on RUN and while the engine runs, F2 while cranking (Jan 1). Shown as STOP on the dash'],
     ['540', 'byte 0, bit 04', 'Engine warning lamp: lit with the ignition on and the kill switch on RUN until the engine starts, off on STOP (Jan 1)'],
-    ['570', 'byte 1', 'Also moves with it: 13 on STOP, 03 on RUN engine off, 0B / 08 cranking, 10 running. 550 byte 7 is 11 on STOP, 22 on RUN'],
+    ['570', 'byte 1', 'Also moves with it: 13 on STOP, 03 on RUN engine off, 0B / 08 cranking, 10 running.'],
     ['540', 'byte 0, bit 08', 'Sidestand down (the Stand lamp on the dash). The switch itself is wired to the engine computer'],
     ['C7 E02C', 'read item', 'Indicator switch, likely: 01 at rest, dips for a moment when pushed (Jan 1)'],
   ]],
@@ -406,6 +406,9 @@ const ADDR_LIST = [
     ['540', 'byte 3', 'Distance counter, one count about every 50 m'],
     ['550', 'bytes 1-2', 'Range to empty, km'],
     ['550', 'byte 3 / byte 4', 'Fuel gauge bars (07 near full, 01 near empty) / battery volts x 10'],
+    ['550', 'byte 7', 'Ride mode: 11 Rain, 22 Road, 33 Sport, 44 Off-road; Rider read 22 (Jan 1). It also read 11 with the kill switch on STOP in the kill tests. 569 byte 3 carries the same number. Shown on the dash'],
+    ['550 / 569', '550 byte 6, 569 byte 2 and 4', 'Change only in Off-road: 550 byte 6 00 to 02, 569 byte 2 41 to 21, 569 byte 4 01 to 02 (likely the off-road ABS and traction settings, Jan 1)'],
+    ['500', 'byte 1, bit 10', 'Set in Off-road (15 in place of 05). Each mode brings back its own damping number: Rain 2, Road 5, Sport 2, Off-road 5, Rider 3 (Jan 1)'],
     ['570', 'byte 0', 'Throttle the engine is using (about 1 at idle, 100-150 cruising; stays open under cruise)'],
     ['530', 'bytes 6-7', 'Twist grip, the rider\'s hand: bytes 6-7 low byte first, shifted right 5 (0 at idle and under cruise). Cruise bits sit below it'],
     ['274', 'bytes 0-1', 'Lean angle: low byte first, minus 32768, times 180/32768 = degrees, left is minus. Reads 0 until the bike has moved after switch-on'],
@@ -447,7 +450,7 @@ const ADDR_LIST = [
     ['?', '', 'Preload motor and its calibration sweep (the Ride watch catches it at switch-on)'],
     ['?', '', 'Cooling fan (needs the engine idling), odometer'],
     ['?', '', 'Fog light button press (only the lights-on state in 501)'],
-    ['?', '', 'Ride mode: 550 byte 7 is only the kill switch on this bike (11 / 22). Traction control acting: not seen'],
+    ['?', '', 'Traction control acting: not seen (550 byte 6 reads 02 in Off-road)'],
   ]],
   ['Diagnostics, and never sent by this page', [
     ['18DB33F1', '29-bit', 'Standard OBD questions to every engine computer (Diag tab, read only)'],
@@ -461,6 +464,8 @@ const ADDR_LIST = [
   ]],
 ];
 const PROTECTED = new Set([0x591, 0x603, 0x602, 0x604]);
+// 550 byte 7, Kevin's ride mode test of 1 Jan 2027 (Rider read 22, his custom mode on the Road map)
+const RIDE_MODES = {0x11: 'Rain', 0x22: 'Road', 0x33: 'Sport', 0x44: 'Off-road'};
 const DASH_IDS = [0x518, 0x540, 0x208, 0x500];
 // what the Tiger dash shows: speed and rpm (518) between each of the others; 550 range, 569 cruise and 500 damping every 4th round
 const DASH_ROUND = [0x518, 0x540, 0x518, 0x501, 0x518, 0x570, 0x518, 0x555], DASH_DWELL = {0x518: 160, 0x570: 160, 0x501: 260, 0x274: 150, 0x276: 150};
@@ -502,7 +507,7 @@ function describe(id, data) {
   if (id === 0x570) return [`throttle ${v.throttle}`, v.clutch ? 'clutch pulled in' : '', v.brake ? 'brake on' : ''].filter(Boolean).join(', ');
   if (id === 0x274) return `lean ${v.lean.toFixed(1)}° (left is minus; 0 until the bike has moved)`;
   if (id === 0x276) return `forward ${v.ax}, sideways ${v.ay}, up ${v.az} (about 387 is 1 g)`;
-  if (id === 0x550) return `range ${v.range} km, fuel ${v.fuelBars} bars, battery ${v.volts.toFixed(1)} V`;
+  if (id === 0x550) return `range ${v.range} km, fuel ${v.fuelBars} bars, battery ${v.volts.toFixed(1)} V` + (v.mode != null ? `, mode ${RIDE_MODES[v.mode] || hex(v.mode)}` : '');
   if (id === 0x530) return `twist grip ${v.grip}${v.cruiseSet ? ', cruise set' : v.cruiseOn ? ', cruise on' : ''}`;
   if (id === 0x210) return `brake pressure front ${v.front}, rear ${v.rear}`;
   if (id === 0x504) return v.fs === 0x42 && v.rs === 0x42 ? 'tyre sensors asleep' : `tyres: front ${(v.fp * 0.2).toFixed(1)} psi, rear ${(v.rp * 0.2).toFixed(1)} psi (likely scale); temperatures ${v.ft - 50} / ${v.rt - 50} °C`;
@@ -1865,7 +1870,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['rear', 'Rear brake', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
   ['gripslevels', 'Heated grips levels', '', '', 0, 1, 'bus', '', [], 'Heated grips levels'],
-  ['ridemode', 'Ride modes (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Ride modes'],
+  ['ridemode', 'Ride modes (kill switch on RUN)', '', '', 0, 1, 'bus', '', [], 'Ride modes'],
   ['lean', 'Lean (sidestand and upright)', '', '', 0, 1, 'bus', '', [], 'Lean, sidestand and upright'],
   ['calib', 'Suspension calibration (engine start)', '', '', 0, 0, 'calib', '', []],
   ['cruiseset', 'Cruise Set (kill switch on RUN)', '', '', 0, 1, 'bus', '', [], 'Cruise Set button'],
@@ -1895,7 +1900,7 @@ function fillTestLists() {
   $('gFull').style.display = all ? '' : 'none';
 }
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
-const ONE_TO_FIND = ['Ride modes'];
+const ONE_TO_FIND = [];
 $('showKnown').onchange = fillTestLists;
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
