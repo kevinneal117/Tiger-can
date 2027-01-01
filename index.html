@@ -354,7 +354,14 @@ const KNOWN = {
   0x501: {name: 'Buttons, turn signals, fog lights, heated grips', decode: d => d.length >= 5 ? {btn: d[0], left: !!(d[1] & 4), right: !!(d[1] & 8), fog: !!(d[1] & 0x10), grips: d[4] >> 5, seat: d.length >= 6 ? d[5] : null} : null},
   // byte 1: suspension damping setting (Kevin's Damping test, 1 Jan 2027: 06 -> 07 on one step and back; 03 in every December log). 569 byte 5 carries the same number times 8
   0x500: {name: 'Damping setting (byte 1), brake lights (byte 7)', decode: d => d.length >= 8 ? {damp: d[1], brake: !!(d[7] & 4)} : null},
-  0x570: {name: 'Clutch and brake switches (byte 1)', decode: d => d.length >= 2 ? {clutch: !!(d[1] & 8), brake: !!(d[1] & 0x40)} : null},
+  0x570: {name: 'Throttle (byte 0), clutch and brake switches (byte 1)', decode: d => d.length >= 2 ? {throttle: d[0], clutch: !!(d[1] & 8), brake: !!(d[1] & 0x40)} : null},
+  // from Kevin's ride logs of 9 Dec 2026 (checked 1 Jan 2027)
+  0x274: {name: 'Lean angle (bytes 0-1)', decode: d => d.length >= 2 ? {lean: (le16(d, 0) - 32768) * 180 / 32768} : null},
+  0x276: {name: 'Accelerometer', decode: d => d.length >= 6 ? {ax: le16(d, 0) - 2048, ay: le16(d, 2) - 2048, az: le16(d, 4) - 2048} : null},
+  0x550: {name: 'Range, fuel bars, battery', decode: d => d.length >= 5 ? {range: le16(d, 1), fuelBars: d[3], volts: d[4] / 10} : null},
+  0x530: {name: 'Twist grip, cruise lamp', decode: d => d.length >= 8 ? {grip: le16(d, 6) >> 5, cruiseOn: !!(d[6] & 1), cruiseSet: !!(d[6] & 2)} : null},
+  0x210: {name: 'Brake pressures', decode: d => d.length >= 6 ? {front: le16(d, 0), rear: le16(d, 4)} : null},
+  0x504: {name: 'Tyre pressures and temperatures', decode: d => d.length >= 6 ? {fp: d[0], ft: d[1], rp: d[2], rt: d[3], fs: d[4], rs: d[5]} : null},
   0x555: {name: 'High beam lamp', decode: d => d.length >= 1 ? {high: !!(d[0] & 1)} : null},
   // left switch cube: two bits per control, 01 = let go, 10 = pressed
   0x567: {name: 'Left switch cube', decode: d => d.length >= 4 ? {press: ((d[0] >> 2) & 3) === 2, left: (d[1] & 3) === 2, right: ((d[1] >> 2) & 3) === 2, home: ((d[1] >> 6) & 3) === 2, up: (d[2] & 3) === 2, highSw: ((d[2] >> 4) & 3) === 2, down: ((d[2] >> 6) & 3) === 2, mode: ((d[3] >> 4) & 3) === 2} : null},
@@ -375,8 +382,9 @@ const ADDR_LIST = [
     ['567', 'byte 3, bits 4-5', 'Mode button'],
     ['501', 'byte 0', 'Button being pressed: 01 up, 02 down, 04 joystick in, 08 home, 10 mode'],
     ['570', 'byte 1', '08 clutch pulled in, 40 either brake on'],
-    ['209', 'bytes 3 and 5', 'Front brake pressure'],
-    ['210', 'bytes 0-1 / 2-5', 'Front / rear brake pressure'],
+    ['209', 'bytes 2-3', 'Front brake pressure (210 bytes 0-1 carry the same number); likely 0.01 bar'],
+    ['210', 'bytes 0-1 / 4-5', 'Front / rear brake pressure, likely 0.01 bar (rear in bytes 2-3 only when parked)'],
+    ['209', 'byte 5, low bits', 'Brake switches, likely: F1 front lever, F2 rear pedal, F3 both'],
     ['518', 'byte 6, bit 01', 'Clear while the start button is held and the engine cranks (F2), in both engine starts on Jan 1. The start button is the START end of the kill switch'],
     ['518', 'byte 6, bit 02', 'Kill switch on RUN: F1 on STOP, F3 on RUN and while the engine runs, F2 while cranking (Jan 1). Shown as STOP on the dash'],
     ['540', 'byte 0, bit 04', 'Engine warning lamp: lit with the ignition on and the kill switch on RUN until the engine starts, off on STOP (Jan 1)'],
@@ -397,6 +405,12 @@ const ADDR_LIST = [
     ['540', 'byte 0, top 4 bits', 'Gear 1 to 6; 02 means neutral'],
     ['540', 'byte 3', 'Distance counter, one count about every 50 m'],
     ['550', 'bytes 1-2', 'Range to empty, km'],
+    ['550', 'byte 3 / byte 4', 'Fuel gauge bars (07 near full, 01 near empty) / battery volts x 10'],
+    ['570', 'byte 0', 'Throttle the engine is using (about 1 at idle, 100-150 cruising; stays open under cruise)'],
+    ['530', 'bytes 6-7', 'Twist grip, the rider\'s hand: bytes 6-7 low byte first, shifted right 5 (0 at idle and under cruise). Cruise bits sit below it'],
+    ['274', 'bytes 0-1', 'Lean angle: low byte first, minus 32768, times 180/32768 = degrees, left is minus. Reads 0 until the bike has moved after switch-on'],
+    ['276', 'bytes 0-1 / 2-3 / 4-5', 'Accelerometer forward / sideways / up, low byte first minus 2048, about 387 per g'],
+    ['504', 'bytes 0-5', 'Tyre sensors: front pressure, front temperature, rear pressure, rear temperature, front status, rear status (42 no signal, 02 OK). Pressure likely 0.2 psi per count (about 36-40 psi, matching the dash); temperature probably raw minus 50 = °C, not checked (the dash shows no tyre temperature)'],
     ['530', 'byte 6, bits 01 / 02', 'Cruise on (the dash lamp, lit by the first Set press with the kill switch on RUN) / cruise set (Jan 1; the Dec 9 ride shows 0B while cruising, 09 after). Shown on the dash'],
     ['569', 'byte 2, top bit', 'Cruise control engaged (seen on steady highway stretches; matches 530 byte 6 bit 02)'],
     ['500', 'byte 1', 'Suspension damping setting, 1 to 9: 1 comfort, 5 normal, 9 sport (Jan 1). Shown on the dash'],
@@ -419,12 +433,13 @@ const ADDR_LIST = [
     ['569', 'byte 5, bit 04', 'Set while the windscreen moves (1A to 1E during the screen step)'],
     ['C7 E300', 'bytes 32-33', 'About 425 with the engine off, 875 while it runs (Jan 1). Meaning unknown'],
     ['569', 'byte 0', 'Moves on its own: FF in the morning, 0C-0D in the afternoon, 50-87 on December rides (Jan 1). Meaning unknown'],
-    ['530', 'byte 7', 'Twist grip position while riding'],
-    ['570', 'byte 0 / 2 / 4', 'Engine load / two values that move like temperatures'],
+    ['570', 'byte 2 / 4', 'Two values that move like temperatures'],
+    ['550', 'byte 0', 'Engine temperature bars, likely: 00 cold, up to 09-0A on the highway'],
+    ['275', 'bytes 0-1 / 2-3 / 4-5', 'Gyro: roll rate / probably pitch rate / yaw rate, minus 2048; scale not settled'],
+    ['208', 'byte 4', 'ABS self-check state, likely: 9B from switch-on, 1F once moving'],
     ['589', 'byte 3', 'Falls slowly while riding, maybe fuel level'],
     ['501', 'byte 3', 'Dips when the high beam comes on, likely battery voltage; climbed slowly by itself while parked (Jan 1)'],
     ['567', 'byte 3 (95 to 96)', 'Changed once during a right turn'],
-    ['274-277', 'all bytes', 'Motion sensor (lean and acceleration), noisy'],
   ]],
   ['Not found yet', [
     ['?', '', 'Cruise Set and Reset button presses themselves: only the cruise on / set state shows, in 530 byte 6. Reset changed nothing parked with the cruise lamp on (Jan 1); try on a ride'],
@@ -432,7 +447,7 @@ const ADDR_LIST = [
     ['?', '', 'Preload motor and its calibration sweep (the Ride watch catches it at switch-on)'],
     ['?', '', 'Cooling fan (needs the engine idling), odometer'],
     ['?', '', 'Fog light button press (only the lights-on state in 501)'],
-    ['600-6FF', '', 'Tyre pressures, where TigerTool hears them; not seen through your plug yet. On keyless bikes like yours the chassis computer holds the tyre system'],
+    ['?', '', 'Ride mode: 550 byte 7 is only the kill switch on this bike (11 / 22). Traction control acting: not seen'],
   ]],
   ['Diagnostics, and never sent by this page', [
     ['18DB33F1', '29-bit', 'Standard OBD questions to every engine computer (Diag tab, read only)'],
@@ -484,7 +499,13 @@ function describe(id, data) {
   if (id === 0x208) return `front ${v.front}, rear ${v.rear}, ABS ${hex(v.absStatus)}`;
   if (id === 0x501) { const b = {1: 'joystick up', 2: 'joystick down', 4: 'joystick pressed', 8: 'home button', 0x10: 'mode button'}[v.btn]; return [v.left && v.right ? 'hazards on' : v.left ? 'left turn lamp on' : v.right ? 'right turn lamp on' : 'turn lamps off', v.fog ? 'fog lights on' : '', b, v.grips ? 'heated grips ' + v.grips : ''].filter(Boolean).join(', '); }
   if (id === 0x500) return `damping ${v.damp}${{1: ' (comfort)', 5: ' (normal)', 9: ' (sport)'}[v.damp] || ''}, ` + (v.brake ? 'brake lights on' : 'brake lights off');
-  if (id === 0x570) return [v.clutch ? 'clutch pulled in' : '', v.brake ? 'brake on' : ''].filter(Boolean).join(', ') || 'clutch out, brakes off';
+  if (id === 0x570) return [`throttle ${v.throttle}`, v.clutch ? 'clutch pulled in' : '', v.brake ? 'brake on' : ''].filter(Boolean).join(', ');
+  if (id === 0x274) return `lean ${v.lean.toFixed(1)}° (left is minus; 0 until the bike has moved)`;
+  if (id === 0x276) return `forward ${v.ax}, sideways ${v.ay}, up ${v.az} (about 387 is 1 g)`;
+  if (id === 0x550) return `range ${v.range} km, fuel ${v.fuelBars} bars, battery ${v.volts.toFixed(1)} V`;
+  if (id === 0x530) return `twist grip ${v.grip}${v.cruiseSet ? ', cruise set' : v.cruiseOn ? ', cruise on' : ''}`;
+  if (id === 0x210) return `brake pressure front ${v.front}, rear ${v.rear}`;
+  if (id === 0x504) return v.fs === 0x42 && v.rs === 0x42 ? 'tyre sensors asleep' : `tyres: front ${(v.fp * 0.2).toFixed(1)} psi, rear ${(v.rp * 0.2).toFixed(1)} psi (likely scale); temperatures about ${v.ft - 50} / ${v.rt - 50} °C (raw minus 50, not checked)`;
   if (id === 0x555) return v.high ? 'high beam on' : 'high beam off';
   if (id === 0x567) return Object.entries({press: 'joystick pressed', left: 'joystick left', right: 'joystick right', home: 'home button', up: 'joystick up', down: 'joystick down', highSw: 'high beam switch held', mode: 'mode button'}).filter(([k]) => v[k]).map(([, t]) => t).join(', ') || 'nothing pressed';
   return k.name;
@@ -1325,6 +1346,13 @@ const ONE_ONLY_STEPS = [
   // not in the chassis computer (1 Jan 2027: only the fuel pump prime shows); watched on the bike messages, STOP then RUN, twice
   {name: 'Kill switch', kind: 'once', watch: 'fogcap', steps: [['STOP', 'Move the kill switch to STOP'], ['RUN', 'Move the kill switch back to RUN'], ['STOP', 'Move the kill switch to STOP again'], ['RUN', 'Move it back to RUN again']].map(([pos, go], k) => ({name: `Kill ${pos} ${k < 2 ? 1 : 2}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
+  // Kevin, 1 Jan 2027: cruise on a ride, normal use only, one action per step, 30 s to do each when it's safe. Watch only; the phone stays put
+  {name: 'Cruise Reset on a ride', ride: true, kind: 'once', watch: 'fogcap', steps: [
+    ['set', 'When it is safe, switch cruise on and set a speed, the way you normally do'],
+    ['cancel', 'When it is safe, cancel cruise with the brake or the clutch'],
+    ['reset', 'When it is safe, press Reset to go back to your set speed'],
+    ['cancel again', 'When it is safe, cancel cruise again. That is the last step'],
+  ].map(([nm, go]) => ({name: `Cruise ${nm}`, kind: 'once', go, end: 'Ride normally', win: 30000, quiet: 15000, note: 'Only when it is safe. You have 30 seconds.', quietNote: 'Ride normally until the next step.'}))},
   // Kevin, 1 Jan 2027: cruise has two buttons, Set and Reset. One button per test, pressed twice with a quiet gap, watching 500-57F without a break
   ...[['Set', 'SET'], ['Reset', 'RESET']].map(([b, lab]) => ({name: `Cruise ${b} button`, kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Cruise ${b} press ${n}`, kind: 'once', go: `Kill switch on RUN. Press the cruise ${lab} button once and let go`, end: 'Hands off'}))})),
   // Kevin, 1 Jan 2027: grips have off, low, medium and high; one level per step, 501 byte 4 logged after each
@@ -1385,11 +1413,11 @@ async function gStep(tok, set, i, n, st, stopped) {
   await say(st.go); gCheck(tok, stopped);
   if (st.kind === 'once') { // one short press, stamped at the moment of NOW, then a quiet gap so the press stands alone in the log
     for (const c of ['3', '2', '1']) { gShow(null, null, c, null); say(c); await gWait(tok, 1000, stopped); }
-    gShow(null, null, 'NOW', 'Press it once.'); beep(); say('now'); logLine(`# STEP ${i}/${n} START: ${st.name}. ${st.go}`);
-    await gWait(tok, 4000, stopped);
+    gShow(null, null, 'NOW', st.note || 'Press it once.'); beep(); say('now'); logLine(`# STEP ${i}/${n} START: ${st.name}. ${st.go}`);
+    await gWait(tok, st.win || 4000, stopped);
     logLine(`# STEP ${i}/${n} END: ${st.name}. ${st.end}`);
-    gShow(null, 'Quiet', '', 'Touch nothing until the next step.');
-    await gWait(tok, 6000, stopped);
+    gShow(null, 'Quiet', '', st.quietNote || 'Touch nothing until the next step.');
+    await gWait(tok, st.quiet || 6000, stopped);
     if (st.show) {
       const e = S.ids.get(st.show[0]), v = e && e.data[st.show[1]]; logLine(`# STEP ${i}/${n} VALUE: ${st.name}: ${hex(st.show[0], 3)} byte ${st.show[1]} = ${v == null ? 'not heard' : hex(v)}`);
       // what every 500-57F message held once the step settled, so the end of the test can list the bytes that differ from step to step
@@ -1814,7 +1842,8 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['gripslevels', 'Heated grips levels', '', '', 0, 1, 'bus', '', [], 'Heated grips levels'],
   ['calib', 'Suspension calibration (engine start)', '', '', 0, 0, 'calib', '', []],
   ['cruiseset', 'Cruise Set (kill switch on RUN)', '', '', 0, 1, 'bus', '', [], 'Cruise Set button'],
-  ['cruisereset', 'Cruise Reset (on a ride)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
+  ['cruisereset', 'Cruise Reset (on a ride)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset on a ride'],
+  ['cruiseresetpark', 'Cruise Reset (parked)', '', '', 0, 1, 'bus', '', [], 'Cruise Reset button'],
   ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
@@ -1839,7 +1868,7 @@ function fillTestLists() {
   $('gFull').style.display = all ? '' : 'none';
 }
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
-const ONE_TO_FIND = ['Cruise Reset button'];
+const ONE_TO_FIND = ['Cruise Reset on a ride'];
 $('showKnown').onchange = fillTestLists;
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
