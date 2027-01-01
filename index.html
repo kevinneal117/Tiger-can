@@ -369,6 +369,8 @@ const ADDR_LIST = [
     ['550', 'bytes 1-2', 'Range to empty, km'],
     ['D6', '29-bit, 18DAF1D6', 'Engine computer: answers the Diag tab and the engine values (coolant, intake air, throttle, volts). Answers the standard OBD questions only, not Triumph\'s own read items'],
     ['C7', '29-bit, 18DAF1C7', 'Chassis computer with the semi-active suspension (TSAS) software: switches, lights, suspension and tyre sensors live here. Answers read items 22 F1xx (part numbers, software, TSAS calibration); VIN blank'],
+    ['C7 02xx', 'read items', 'Settings (one-byte flags); 0214 / 0215 likely the front / rear tyre sensor IDs'],
+    ['C7 E0xx-E9xx, EFxx, F2xx, F3xx', 'read items', 'Found Jan 1. E000 is 52 on/off values, likely the switches, lights and outputs; E100 four-byte values; E3xx long stored blocks. Not decoded yet'],
   ]],
   ['Likely, not confirmed yet', [
     ['540', 'byte 0, bit 08', 'Sidestand down (Tiger 800 finding; the Sidestand test will check it)'],
