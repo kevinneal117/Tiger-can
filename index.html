@@ -864,6 +864,7 @@ class DemoTransport {
       [0x110, [cnt, 0x40, 0x12, 0, 0, 0, 0, 0]],
       [0x3A4, [0x5C, 0x01, 0, 0]],
       [0x500, [0, 6 + Math.floor(t / 30) % 2, 0, 0, cnt, 1, 0, 1]],
+      [0x501, [0, 0, 0, 0xD7, 0x09, 0, 0xFF, 0xFF]],
       ...(Math.floor(t * 25) % 25 === 0 ? [[0x600, [Math.floor(t) % 2 ? 0x10 : 0x00, 0x8C, 0x3C, 0x00, 0, 0, 0, 0]]] : []),
     ];
   }
@@ -928,7 +929,7 @@ class DemoTransport {
       if (did === 'F18C') return this.out('18 DA F1 C7 10 08 62 F1 8C 00 10 01\r18 DA F1 C7 21 07 90 FF FF FF FF FF\r\r>');
       if (did === 'F187') return this.out('18 DA F1 C7 07 62 F1 87 54 32 33 30\r\r>');
       if (did === 'E200') { // pretend flag block: byte 5 follows this.seat
-        const b = Array(37).fill(1); b[5] = this.seat ? 2 : 1;
+        const b = Array(37).fill(1); b[5] = this.seat ? (this.seat === true ? 2 : this.seat) : 1;
         const msg = [0x62, 0xE2, 0x00, ...b], fr = [[0x10 | (msg.length >> 8), msg.length & 255, ...msg.slice(0, 6)]];
         for (let i = 6, n = 1; i < msg.length; i += 7, n++) fr.push([0x20 | (n & 15), ...msg.slice(i, i + 7)]);
         return this.out(fr.map(f => '18 DA F1 C7 ' + f.map(x => hex(x)).join(' ')).join('\r') + '\r\r>');
@@ -1290,6 +1291,8 @@ const ONE_ONLY_STEPS = [
   {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
   // Kevin, 1 Jan 2027: cruise has two buttons, Set and Reset. One button per test, pressed twice with a quiet gap, watching 500-57F without a break
   ...[['Set', 'SET'], ['Reset', 'RESET']].map(([b, lab]) => ({name: `Cruise ${b} button`, kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Cruise ${b} press ${n}`, kind: 'once', go: `Press the cruise ${lab} button once and let go`, end: 'Hands off'}))})),
+  // Kevin, 1 Jan 2027: grips have off, low, medium and high; one level per step, 501 byte 4 logged after each
+  {name: 'Heated grips levels', kind: 'once', watch: 'fogcap', steps: [['low', 'Turn the heated grips on, to low'], ['medium', 'Turn the heated grips up one level, to medium'], ['high', 'Turn the heated grips up one level, to high'], ['off', 'Turn the heated grips off']].map(([lv, go]) => ({name: `Grips ${lv}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Damping mode', kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Damping change ${n} (${n === 1 ? 'one step' : 'back'})`, kind: 'once', go: n === 1 ? 'On the dash, move the suspension damping one step either way (it has 9 steps)' : 'Change the damping back to where it was', end: 'Hands off'}))},
   {name: 'Start button', kind: 'press', go: 'In neutral, press the start button and let the engine start', end: 'Let go of the start button. Leaving it idling or switching it off are both fine'},
 ];
@@ -1345,6 +1348,7 @@ async function gStep(tok, set, i, n, st, stopped) {
     logLine(`# STEP ${i}/${n} END: ${st.name}. ${st.end}`);
     gShow(null, 'Quiet', '', 'Touch nothing until the next step.');
     await gWait(tok, 6000, stopped);
+    if (st.show) { const e = S.ids.get(st.show[0]), v = e && e.data[st.show[1]]; logLine(`# STEP ${i}/${n} VALUE: ${st.name}: ${hex(st.show[0], 3)} byte ${st.show[1]} = ${v == null ? 'not heard' : hex(v)}`); }
     return;
   }
   for (const c of ['3', '2', '1']) { gShow(null, null, c, null); say(c); await gWait(tok, 1000, stopped); }
@@ -1730,7 +1734,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['joyin', 'Joystick press', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 1, 'e4', 'Stay on the main dash screen and keep still'],
   ['damping', 'Damping', '', '', 0, 1, 'bus', '', [], 'Damping mode'],
   ['cancel', 'Indicator cancel', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
-  ['seat', 'Heated seat', 'Press the heated seat button once, so the seat heat symbol comes on', 'Press it until the seat heat is off again', 15, 0, 'wide', 'Check the seat heat is off, then keep still'],
+  ['seat', 'Heated seat levels', 'Press the heated seat button once, so the seat heat symbol comes on', 'Press it until the seat heat is off again', 15, 0, 'wide', 'Check the seat heat is off, then keep still'],
   ['screenup', 'Screen up', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 1, '', 'Lower the screen all the way first, then keep still', [0xE009]],
   ['screendown', 'Screen down', 'Hold the screen button to lower it until it stops at the bottom', 'Let go of the button', 12, 1, '', 'Raise the screen all the way first, then keep still', [0xE008]],
   ['left', 'Left indicator', 'Switch the left indicator on', 'Cancel the indicator', 8, 1],
@@ -1743,6 +1747,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['front', 'Front brake', 'Pull and hold the front brake lever', 'Let go of the lever', 10, 1],
   ['rear', 'Rear brake', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
+  ['gripslevels', 'Heated grips levels', '', '', 0, 0, 'bus', '', [], 'Heated grips levels'],
   ['cruiseset', 'Cruise Set (engine running)', '', '', 0, 0, 'bus', '', [], 'Cruise Set button'],
   ['cruisereset', 'Cruise Reset (engine running)', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
   ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
@@ -1752,6 +1757,8 @@ const TEST = {on: false};
 // analog-looking blocks (multi-byte values): for ride height and damping, read over and over
 // two-byte numbers found so far inside the chassis computer's number blocks (item:first byte)
 const WORD_NAMES = {C7: {'E300:22': 'ride height, likely the swingarm sensor (about 2820 at rest, 2400 pushed down, Jan 1)', 'E3FF:22': 'ride height again, in other units (about 3445 at rest, 2940 pushed down)'}};
+// heated seat: every chassis block that answered, without the long E300 ride height block, so a round takes about a second
+const SEAT_DIDS = [0xE000, 0xE200, 0xE100, 0xE401, 0xE402, 0xE403, 0xE501, 0xE601, 0xE701, 0xE800, 0xE900, 0xEF03];
 const ANALOG_DIDS = [0xE100, 0xE300, 0xE3FF, 0xE200, 0xE401, 0xE402, 0xE403]; // EF00 left out: it is a counter
 const WIDE_DIDS = [0xE000, 0xE100, 0xE200, 0xE300, 0xE401, 0xE402, 0xE403, 0xE501, 0xE601, 0xE701, 0xE702, 0xE703, 0xE800, 0xE802, 0xE900, 0xEF01, 0xEF02, 0xEF03, 0xF301, 0xF302, 0xF303];
 function fillTestLists() {
@@ -1765,7 +1772,7 @@ function fillTestLists() {
   $('gFull').style.display = all ? '' : 'none';
 }
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
-const ONE_TO_FIND = ['Kill switch', 'Cruise Set button', 'Cruise Reset button', 'Start button'];
+const ONE_TO_FIND = ['Heated grips levels', 'Kill switch', 'Cruise Set button', 'Cruise Reset button', 'Start button'];
 $('showKnown').onchange = fillTestLists;
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
@@ -1776,6 +1783,14 @@ $('testBtn').onclick = () => {
   if (a[6] === 'bus') { // these show on the bike's own messages, not the chassis computer: run the Test one thing version, whose steps show on the Dash tab
     const st = ONE_ONLY_STEPS.find(x => x.name === a[9]); if (!st) return;
     $('gOne').value = st.name; guided(null, st); return;
+  }
+  if (a[0] === 'seat') { // Kevin, 1 Jan 2027: the seat has high and low; first press high, second low, then off
+    return watchRun({to: 'C7', fast: false, multi: true, dids: SEAT_DIDS, name: a[1], expect: [], steps: [
+      ['still', 'Check the seat heat is off, then keep still (the test starts in 15 s)', 15],
+      ['high', 'NOW: Press the heated seat button once, for high', 12],
+      ['low', 'NOW: Press it once more, for low', 12],
+      ['off', 'NOW: Turn the seat heat off', 12],
+      ['after', 'Hands off, nearly done', 6]]});
   }
   watchRun({to: 'C7', fast: !a[6], dids: a[6] === 'wide' ? WIDE_DIDS : a[6] === 'analog' ? ANALOG_DIDS : a[6] === 'e4' ? [0xE403, 0xE402, 0xE401] : null, name: a[1], expect: a[8] || [], steps: [['still', a[7] ? a[7] + ' (the test starts in 15 s)' : 'Stay still, don\'t touch anything', a[7] ? 15 : 10], ['now', 'NOW: ' + a[2] + (/hold/i.test(a[2]) ? ' (keep holding)' : ''), a[4]], ['after', a[3], a[9] || 6]]});
 };
@@ -1877,6 +1892,20 @@ async function watchRun(opts) {
           if (moved[d]?.has(i)) continue;
           const va = new Set(a.map(v => v[i])), vb = b.map(v => v[i]), top = vb.filter(x => x === vb[vb.length - 1]).length;
           if (va.size === 1 && !va.has(vb[vb.length - 1]) && top >= Math.max(2, vb.length / 2)) shifts.push(`${hex(+d, 4)} byte ${i}: ${hex([...va][0])} at rest, ${hex(vb[vb.length - 1])} during the action`);
+        }
+      }
+      if (opts.multi) { // each byte's steady value in each step; a byte that sits still at rest and takes different steady values across the steps
+        const names = opts.steps.map(x => x[0]);
+        for (const [d, sm] of Object.entries(samples)) {
+          const n = Math.min(...sm.map(x => x[1].length));
+          for (let i = 0; i < n; i++) {
+            if (moved[d]?.has(i)) continue;
+            const lv = names.map(p => { const v = sm.filter(([ph, , t]) => ph === p && (p === 'still' || t - (phaseAt[p] || 0) > 1500)).map(x => x[1][i]); if (v.length < 2) return null; const last = v[v.length - 1]; return v.filter(x => x === last).length >= Math.max(2, v.length / 2) ? last : null; });
+            const still = sm.filter(([ph]) => ph === 'still').map(x => x[1][i]);
+            if (lv[0] == null || new Set(still).size !== 1 || new Set(lv.filter(x => x != null)).size < 2) continue;
+            const line = `${hex(+d, 4)} byte ${i}: ` + names.map((p, k) => `${p} ${lv[k] == null ? '?' : hex(lv[k])}`).join(', ');
+            if (!shifts.includes(line)) shifts.push(line);
+          }
         }
       }
       if (shifts.length) logLine('# TEST NUMBERS THAT MOVED: ' + shifts.join('; '));
