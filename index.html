@@ -907,6 +907,7 @@ class DemoTransport {
       [0x500, [0, 6 + Math.floor(t / 30) % 2, 0, 0, cnt, 1, 0, 1]],
       [0x501, [0, 0, 0, 0xD7, 0x09, 0, 0xFF, 0xFF]],
       [0x567, [0x55, 0x55, this.cancel ? 0x59 : 0x55, 0x95, 0x0A, 0, 0xEB, 0x08]],
+      ...(() => { const w = v => [v & 255, v >> 8], ay = 2048 + (this.upright ? 5 : -78), az = 2048 + (this.upright ? 390 : 379); return [[0x276, [...w(2063), ...w(ay), ...w(az), cnt & 15, 0]], [0x274, [...w(32768), 0, 0, 0, 0, cnt & 15, 0]]]; })(),
       ...(Math.floor(t * 25) % 25 === 0 ? [[0x600, [Math.floor(t) % 2 ? 0x10 : 0x00, 0x8C, 0x3C, 0x00, 0, 0, 0, 0]]] : []),
     ];
   }
@@ -1267,12 +1268,13 @@ async function watch(forced) {
     const id = parseInt($('oneId').value, 16);
     if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }
     plan = () => [{f: {id}, ms: 3000}];
-  } else if (mode === 'cube') plan = () => [{f: {id: 0x567}, ms: 20000}]; // the left switch cube alone, every frame, so a short press isn't missed
+  } else if (mode === 'imu') plan = () => [{f: {cf: 0x270, cm: 0x7F0}, ms: 20000}]; // the motion sensor 270-27F (lean 274, gyro 275, accelerometer 276) without a break
+  else if (mode === 'cube') plan = () => [{f: {id: 0x567}, ms: 20000}]; // the left switch cube alone, every frame, so a short press isn't missed
   else if (mode === 'fogcap') plan = () => [{f: {cf: 0x500, cm: 0x780}, ms: 20000}]; // 500-57F without a break (501, 555, 567, 570), so a short press isn't missed
   else if (mode === 'tpms') plan = () => [6, 0, 1, 2, 3, 4, 5, 7].map(block => ({f: {block}, ms: block === 6 ? 2500 : 1500})); // every range, 600-6FF (where TigerTool hears the tyre sensors) a little longer: on a keyless bike the pressures may be elsewhere
   else if (mode === 'discover') plan = () => [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500}));
   else plan = () => { const ids = [...S.ids.keys()].sort((a, b) => a - b); return ids.length ? ids.map(id => ({f: {id}, ms: 400})) : [0, 1, 2, 3, 4, 5, 6, 7].map(block => ({f: {block}, ms: 1500})); };
-  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : mode === 'tpms' ? 'every ID range in turn, looking for tyre pressures' : mode === 'cube' ? 'message 567 alone without a break (the left switch cube), for the fast cube test' : mode === 'fogcap' ? 'IDs 500 to 57F without a break (switch cube and lights), for the fog button test' : $('mode').selectedOptions[0].text));
+  setState('Watching', 'on'); logLine('# watching: ' + (mode === 'guided' ? 'guided test plan (the ID ranges seen so far, plus one other range each round)' : mode === 'tpms' ? 'every ID range in turn, looking for tyre pressures' : mode === 'imu' ? 'IDs 270 to 27F without a break (the motion sensor), for the lean test' : mode === 'cube' ? 'message 567 alone without a break (the left switch cube), for the fast cube test' : mode === 'fogcap' ? 'IDs 500 to 57F without a break (switch cube and lights), for the fog button test' : $('mode').selectedOptions[0].text));
   let lastV = performance.now();
   const live = () => run === S.run && S.elm === elm;
   while (live()) {
@@ -1347,6 +1349,13 @@ const ONE_ONLY_STEPS = [
   {name: 'Kill switch', kind: 'once', watch: 'fogcap', steps: [['STOP', 'Move the kill switch to STOP'], ['RUN', 'Move the kill switch back to RUN'], ['STOP', 'Move the kill switch to STOP again'], ['RUN', 'Move it back to RUN again']].map(([pos, go], k) => ({name: `Kill ${pos} ${k < 2 ? 1 : 2}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
   // Kevin, 1 Jan 2027: cruise on a ride, normal use only, one action per step, 30 s to do each when it's safe. Watch only; the phone stays put
+  // Kevin, 1 Jan 2027: parked lean test, sidestand vs held upright only (he is alone with a heavy bike). Watch only. 274 may read 0 until the bike has moved since switch-on, so 276 is the check
+  {name: 'Lean, sidestand and upright', kind: 'once', watch: 'imu', steps: [
+    ['upright 1', 'Stand beside the bike with good footing and hold it upright by the bars. Hold it there'],
+    ['sidestand 1', 'Lower it gently back onto the sidestand and let go'],
+    ['upright 2', 'Hold it upright again, feet firm'],
+    ['sidestand 2', 'Back onto the sidestand, that is the last step'],
+  ].map(([nm, go]) => ({name: `Lean ${nm}`, kind: 'once', go, end: 'Hands off' , win: 8000, quiet: 6000, imu: true, note: 'Hold it until the next call. Only lean it as far as upright.', quietNote: 'Rest until the next step.'}))},
   {name: 'Cruise Reset on a ride', ride: true, kind: 'once', watch: 'fogcap', steps: [
     ['set', 'When it is safe, switch cruise on and set a speed, the way you normally do'],
     ['cancel', 'When it is safe, cancel cruise with the brake or the clutch'],
@@ -1415,6 +1424,10 @@ async function gStep(tok, set, i, n, st, stopped) {
     for (const c of ['3', '2', '1']) { gShow(null, null, c, null); say(c); await gWait(tok, 1000, stopped); }
     gShow(null, null, 'NOW', st.note || 'Press it once.'); beep(); say('now'); logLine(`# STEP ${i}/${n} START: ${st.name}. ${st.go}`);
     await gWait(tok, st.win || 4000, stopped);
+    if (st.imu) { // tilt worked out from the accelerometer (276), and the bike's own lean angle (274), at the end of the hold
+      const a = S.ids.get(0x276), l = S.ids.get(0x274), v = a && a.data.length >= 6 && KNOWN[0x276].decode(a.data), lv = l && l.data.length >= 2 && KNOWN[0x274].decode(l.data);
+      logLine(`# STEP ${i}/${n} VALUE: ${st.name}: ` + (v ? `tilt from 276 ${(Math.atan2(v.ay, v.az) * 180 / Math.PI).toFixed(1)}° (forward ${v.ax}, sideways ${v.ay}, up ${v.az})` : '276 not heard') + (lv ? `, 274 lean ${lv.lean.toFixed(1)}°` : ', 274 not heard'));
+    }
     logLine(`# STEP ${i}/${n} END: ${st.name}. ${st.end}`);
     gShow(null, 'Quiet', '', st.quietNote || 'Touch nothing until the next step.');
     await gWait(tok, st.quiet || 6000, stopped);
@@ -1840,6 +1853,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['rear', 'Rear brake', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
   ['gripslevels', 'Heated grips levels', '', '', 0, 1, 'bus', '', [], 'Heated grips levels'],
+  ['lean', 'Lean (sidestand and upright)', '', '', 0, 0, 'bus', '', [], 'Lean, sidestand and upright'],
   ['calib', 'Suspension calibration (engine start)', '', '', 0, 0, 'calib', '', []],
   ['cruiseset', 'Cruise Set (kill switch on RUN)', '', '', 0, 1, 'bus', '', [], 'Cruise Set button'],
   ['cruisereset', 'Cruise Reset (on a ride)', '', '', 0, 1, 'bus', '', [], 'Cruise Reset on a ride'],
@@ -1868,7 +1882,7 @@ function fillTestLists() {
   $('gFull').style.display = all ? '' : 'none';
 }
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
-const ONE_TO_FIND = [];
+const ONE_TO_FIND = ['Lean, sidestand and upright'];
 $('showKnown').onchange = fillTestLists;
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
