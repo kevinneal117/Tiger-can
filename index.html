@@ -186,6 +186,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
   <div class="card">
     <h2>Switch test</h2>
     <div class="row"><select id="testAct" aria-label="Which test"></select><button id="testBtn" class="pri" disabled>Start</button><button class="shareLog">Share log</button></div>
+    <label style="display:inline-flex;align-items:center;gap:6px;margin-top:8px"><input type="checkbox" id="showKnown">Show tests for things already found</label>
     <div id="testBanner" style="display:none;margin-top:10px;padding:16px;border-radius:12px;background:#000;color:#fff;border:3px solid #fff;font-size:1.5em;font-weight:700;line-height:1.3;text-align:center"></div>
     <div id="testOut" style="margin-top:10px"></div>
     <details style="margin-top:8px"><summary>About this test</summary><p class="note">Pick one thing, tap Start and follow the screen. It listens only. The start button isn't in the list because pressing it cranks the engine.</p></details>
@@ -193,10 +194,12 @@ button.big{min-height:64px;font-size:18px;width:100%}
   <div class="card">
     <h2>Guided test</h2>
     <p class="note" style="margin:0 0 10px">The page tells you through your headset what to press, counts down, and stamps that moment in the log, so the log shows which messages change right after. The step is also shown large on screen.</p>
+    <div id="gFull">
     <button class="pri big" id="gRide" disabled>Start riding steps</button>
     <p class="note">Turn signals, high beam and high beam flash, twice through, about 4 minutes. Tap it before you set off. Only do a step when it's safe; skipping one is fine.</p>
     <button class="big" id="gPark" disabled style="margin-top:12px">Start stopped steps</button>
     <p class="note">Horn, hazards, brake lights, fog lights, the menu joystick and other buttons, about 7 minutes. Only with the bike stopped, on its stand, ignition on. It stops by itself if the bike starts moving.</p>
+    </div>
     <h2 style="margin-top:16px">Test one thing</h2>
     <div class="row"><select id="gOne" aria-label="Thing to test"></select><button id="gOneBtn" disabled>Test this one</button></div>
     <p class="note">10 quiet seconds, then one step, then a few quiet seconds, about half a minute. Everything except cruise control can be done on the stand. Cruise control is riding only.</p>
@@ -1285,7 +1288,8 @@ const ONE_ONLY_STEPS = [
   {name: 'Sidestand', kind: 'toggle', go: 'With the bike on its centre stand or held upright, fold the sidestand up', end: 'Put the sidestand back down'},
   {name: 'Kill switch', kind: 'toggle', go: 'With the engine off, move the kill switch to stop', end: 'Move the kill switch back to run'},
   {name: 'Fog button', kind: 'once', watch: 'fogcap', steps: [1, 2, 3, 4].map(n => ({name: `Fog button press ${n} (lights ${n % 2 ? 'on' : 'off'})`, kind: 'once', go: `Press the fog light button once, to turn the fog lights ${n % 2 ? 'on' : 'off'}`, end: 'Hands off'}))},
-  {name: 'Cruise button', kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Cruise on/off press ${n} (cruise ${n === 1 ? 'on' : 'off'})`, kind: 'once', go: `Press the cruise control on/off button once, to switch cruise ${n === 1 ? 'on' : 'off'}`, end: 'Hands off'}))},
+  // Kevin, 1 Jan 2027: cruise has two buttons, Set and Reset. One button per test, pressed twice with a quiet gap, watching 500-57F without a break
+  ...[['Set', 'SET'], ['Reset', 'RESET']].map(([b, lab]) => ({name: `Cruise ${b} button`, kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Cruise ${b} press ${n}`, kind: 'once', go: `Press the cruise ${lab} button once and let go`, end: 'Hands off'}))})),
   {name: 'Damping mode', kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Damping change ${n} (${n === 1 ? 'one step' : 'back'})`, kind: 'once', go: n === 1 ? 'On the dash, move the suspension damping one step either way (it has 9 steps)' : 'Change the damping back to where it was', end: 'Hands off'}))},
   {name: 'Start button', kind: 'press', go: 'In neutral, press the start button and let the engine start', end: 'Let go of the start button. Leaving it idling or switching it off are both fine'},
 ];
@@ -1417,7 +1421,7 @@ $('dashFull').onclick = () => { $('dashWrap').classList.add('full'); try { scree
 $('dashX').onclick = () => $('dashWrap').classList.remove('full');
 $('gRide').onclick = () => guided('riding');
 $('gPark').onclick = () => guided('stopped');
-$('gOne').innerHTML = [['Stopped, on the stand', [...RIDING_STEPS, ...STOPPED_STEPS, ...ONE_ONLY_STEPS].filter(st => !st.ride)], ['Needs the bike moving', RIDING_STEPS.filter(st => st.ride)]].map(([g, list]) => `<optgroup label="${g}">` + list.map(st => `<option value="${esc(st.name)}">${esc(st.name)}${st.ride ? ' (riding only)' : ''}</option>`).join('') + '</optgroup>').join('');
+// the Test one thing list is filled by fillTestLists()
 $('addrList').innerHTML = ADDR_LIST.map(([g, rows], i) => `<details${i < 2 ? ' open' : ''}><summary>${esc(g)} (${rows.length})</summary>` + rows.map(([id, at, what]) => `<div class="ar"><b>${esc(id)}</b><span>${esc(what)}${at ? `<i>${esc(at)}</i>` : ''}</span></div>`).join('') + '</details>').join('');
 $('gOneBtn').onclick = () => { const st = [...RIDING_STEPS, ...STOPPED_STEPS, ...ONE_ONLY_STEPS].find(x => x.name === $('gOne').value); if (st) guided(null, st); };
 $('gEnd').onclick = () => { if (!G.on) return; G.on = false; try { speechSynthesis.cancel(); } catch (e) {} };
@@ -1719,16 +1723,16 @@ $('scanBtn').onclick = async () => {
 const IW = {on: false, stop: false};
 // Guided switch tests: one rider action each; the page only listens (read questions to the chassis computer)
 const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from the bike's own messages?]
-  ['horn', 'Horn', 'Press and hold the horn', 'Let go of the horn', 10, 0, '', '', [0xE021]],
+  ['horn', 'Horn', 'Press and hold the horn', 'Let go of the horn', 10, 1, '', '', [0xE021]],
   ['kill', 'Kill switch', 'Move the kill switch to STOP', 'Move it back to RUN', 8, 0, '', 'Kill switch on RUN, then keep still', [0xE001, 0xE020]],
-  ['squat', 'Push the back down', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 0, 'analog'],
-  ['sit', 'Sit on the bike', 'Sit on the bike and stay still', 'Get off the bike', 12, 0, 'analog'],
-  ['joyin', 'Joystick press', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 0, 'e4', 'Stay on the main dash screen and keep still'],
-  ['damping', 'Damping', '', '', 0, 0, 'bus', '', [], 'Damping mode'],
+  ['squat', 'Push the back down', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 1, 'analog'],
+  ['sit', 'Sit on the bike', 'Sit on the bike and stay still', 'Get off the bike', 12, 1, 'analog'],
+  ['joyin', 'Joystick press', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 1, 'e4', 'Stay on the main dash screen and keep still'],
+  ['damping', 'Damping', '', '', 0, 1, 'bus', '', [], 'Damping mode'],
   ['cancel', 'Indicator cancel', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
   ['seat', 'Heated seat', 'Press the heated seat button once, so the seat heat symbol comes on', 'Press it until the seat heat is off again', 15, 0, 'wide', 'Check the seat heat is off, then keep still'],
-  ['screenup', 'Screen up', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 0, '', 'Lower the screen all the way first, then keep still', [0xE009]],
-  ['screendown', 'Screen down', 'Hold the screen button to lower it until it stops at the bottom', 'Let go of the button', 12, 0, '', 'Raise the screen all the way first, then keep still', [0xE008]],
+  ['screenup', 'Screen up', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 1, '', 'Lower the screen all the way first, then keep still', [0xE009]],
+  ['screendown', 'Screen down', 'Hold the screen button to lower it until it stops at the bottom', 'Let go of the button', 12, 1, '', 'Raise the screen all the way first, then keep still', [0xE008]],
   ['left', 'Left indicator', 'Switch the left indicator on', 'Cancel the indicator', 8, 1],
   ['right', 'Right indicator', 'Switch the right indicator on', 'Cancel the indicator', 8, 1],
   ['hazard', 'Hazard lights', 'Switch the hazard lights on', 'Switch the hazard lights off', 8, 1],
@@ -1739,7 +1743,8 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['front', 'Front brake', 'Pull and hold the front brake lever', 'Let go of the lever', 10, 1],
   ['rear', 'Rear brake', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
-  ['cruise', 'Cruise', '', '', 0, 1, 'bus', '', [], 'Cruise button'],
+  ['cruiseset', 'Cruise Set button', '', '', 0, 0, 'bus', '', [], 'Cruise Set button'],
+  ['cruisereset', 'Cruise Reset button', '', '', 0, 0, 'bus', '', [], 'Cruise Reset button'],
   ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
@@ -1749,7 +1754,19 @@ const TEST = {on: false};
 const WORD_NAMES = {C7: {'E300:22': 'ride height, likely the swingarm sensor (about 2820 at rest, 2400 pushed down, Jan 1)', 'E3FF:22': 'ride height again, in other units (about 3445 at rest, 2940 pushed down)'}};
 const ANALOG_DIDS = [0xE100, 0xE300, 0xE3FF, 0xE200, 0xE401, 0xE402, 0xE403]; // EF00 left out: it is a counter
 const WIDE_DIDS = [0xE000, 0xE100, 0xE200, 0xE300, 0xE401, 0xE402, 0xE403, 0xE501, 0xE601, 0xE701, 0xE702, 0xE703, 0xE800, 0xE802, 0xE900, 0xEF01, 0xEF02, 0xEF03, 0xF301, 0xF302, 0xF303];
-$('testAct').innerHTML = '<optgroup label="To find">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup><optgroup label="Already known">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>';
+function fillTestLists() {
+  const all = $('showKnown').checked, keep = [$('testAct').value, $('gOne').value];
+  $('testAct').innerHTML = '<optgroup label="To find">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>' + (all ? '<optgroup label="Already found">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>' : '');
+  const one = [...RIDING_STEPS, ...STOPPED_STEPS, ...ONE_ONLY_STEPS].filter(st => all || ONE_TO_FIND.includes(st.name));
+  $('gOne').innerHTML = [['Stopped, on the stand', one.filter(st => !st.ride)], ['Needs the bike moving', one.filter(st => st.ride)]].filter(([, l]) => l.length).map(([g, list]) => `<optgroup label="${g}">` + list.map(st => `<option value="${esc(st.name)}">${esc(st.name)}${st.ride ? ' (riding only)' : ''}</option>`).join('') + '</optgroup>').join('');
+  if ([...$('testAct').options].some(o => o.value === keep[0])) $('testAct').value = keep[0];
+  if ([...$('gOne').options].some(o => o.value === keep[1])) $('gOne').value = keep[1];
+  $('gFull').style.display = all ? '' : 'none';
+}
+// Test one thing steps still to find (the rest were found in December or on 1 Jan)
+const ONE_TO_FIND = ['Kill switch', 'Cruise Set button', 'Cruise Reset button', 'Start button'];
+$('showKnown').onchange = fillTestLists;
+fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
 $('rideWatchBtn').onclick = () => { if (IW.on) { IW.stop = true; return; } watchRun({to: 'C7', fast: false, dids: WIDE_DIDS.slice(1).flatMap(d => [0xE000, d]), maxMs: 1800000}); }; // the on/off block (motor outputs) is read between every other item
 $('testBtn').onclick = () => {
