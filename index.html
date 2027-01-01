@@ -1698,7 +1698,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['squat', 'Push the back down (ride height)', 'Push the back of the bike down and hold it', 'Let it come back up', 10, 0, 'analog'],
   ['sit', 'Sit on the bike (ride height)', 'Sit on the bike and stay still', 'Get off the bike', 12, 0, 'analog'],
   ['joyin', 'Joystick press (checks whether E403 byte 4 follows the joystick)', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 0, 'e4', 'Stay on the main dash screen and keep still'],
-  ['damping', 'Suspension damping (9 steps; nothing found in the chassis computer on Jan 1, so use Damping mode in Test one thing)', 'On the dash, move the suspension damping one step either way', 'Change it back to where it was', 20, 0, 'e4', '', [], 15],
+  ['damping', 'Suspension damping (9 steps; watches the bike messages, opens on the Dash tab)', '', '', 0, 0, 'bus', '', [], 'Damping mode'],
   ['cancel', 'Indicator cancel button', 'Press the indicator cancel button once', 'Leave it', 8, 0, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
   ['seat', 'Heated seat button (watches every chassis range, since the seat is not in the on/off block)', 'Press the heated seat button once, so the seat heat symbol comes on', 'Press it until the seat heat is off again', 15, 0, 'wide', 'Check the seat heat is off, then keep still'],
   ['screenup', 'Windscreen up (button and motor)', 'Hold the screen button to raise it until it stops at the top', 'Let go of the button', 12, 0, '', 'Lower the screen all the way first, then keep still', [0xE009]],
@@ -1713,7 +1713,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['front', 'Front brake lever', 'Pull and hold the front brake lever', 'Let go of the lever', 10, 1],
   ['rear', 'Rear brake pedal', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch lever', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
-  ['cruise', 'Cruise control on/off button (not in the chassis block; use Cruise button in Test one thing, which watches the bike messages)', 'Press the cruise control on/off button once', 'Press it once more to switch cruise off', 8, 1],
+  ['cruise', 'Cruise control on/off button (watches the bike messages, opens on the Dash tab)', '', '', 0, 1, 'bus', '', [], 'Cruise button'],
   ['stand', 'Sidestand (wired to the engine computer, so the chassis block should not change)', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
@@ -1729,6 +1729,10 @@ $('rideWatchBtn').onclick = () => { if (IW.on) { IW.stop = true; return; } watch
 $('testBtn').onclick = () => {
   if (IW.on) { IW.stop = true; return; }
   const a = TEST_ACTS.find(x => x[0] === $('testAct').value); if (!a) return;
+  if (a[6] === 'bus') { // these show on the bike's own messages, not the chassis computer: run the Test one thing version, whose steps show on the Dash tab
+    const st = ONE_ONLY_STEPS.find(x => x.name === a[9]); if (!st) return;
+    document.querySelector('button[data-tab="dash"]').click(); $('gOne').value = st.name; guided(null, st); return;
+  }
   watchRun({to: 'C7', fast: !a[6], dids: a[6] === 'wide' ? WIDE_DIDS : a[6] === 'analog' ? ANALOG_DIDS : a[6] === 'e4' ? [0xE403, 0xE402, 0xE401] : null, name: a[1], expect: a[8] || [], steps: [['still', a[7] ? a[7] + ' (the test starts in 15 s)' : 'Stay still, don\'t touch anything', a[7] ? 15 : 10], ['now', 'NOW: ' + a[2] + (/hold/i.test(a[2]) ? ' (keep holding)' : ''), a[4]], ['after', a[3], a[9] || 6]]});
 };
 // names found so far for the chassis computer's live items (Kevin's tests, Jan 1)
