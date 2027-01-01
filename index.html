@@ -214,7 +214,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
     </div>
     <div class="row" style="margin-top:8px"><button id="scanBtn" disabled>Start the scan</button><button id="watchBtn" disabled>Watch what answered</button><label style="display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="watchFast"> Fast: chassis on/off block only</label><button class="shareLog pri">Share log</button></div>
     <h2 style="margin-top:14px">Guided switch test</h2>
-    <p class="note">One action per test. The page tells you each step with a countdown (and says it aloud if the phone allows), watches the chassis computer's on/off block several times a second, and shows what changed during your action. Read questions only. Ignition on; no scan needed first.</p>
+    <p class="note">One action per test. The list starts with what isn't found yet; the ones marked known were already decoded from the bike's own messages in December. The start button isn't here because pressing it cranks the engine; it's in Test one thing. The page tells you each step with a countdown (and says it aloud if the phone allows), watches the chassis computer's on/off block several times a second, and shows what changed during your action. Read questions only. Ignition on; no scan needed first.</p>
     <div class="row" style="margin-top:8px"><select id="testAct" aria-label="Which action"></select><button id="testBtn" class="pri" disabled>Start the test</button></div>
     <div id="testBanner" style="display:none;margin-top:10px;padding:14px;border-radius:10px;background:var(--surface-1,#1e2630);font-size:1.35em;font-weight:600;text-align:center"></div>
     <p class="note"><b>Watch what answered:</b> after a scan, reads the items that answered in the last scan (kept on this phone) over and over until you tap Stop watching, and puts the ones that change at the top. Read questions only. Do one thing per run: start it, wait ten seconds, do the one thing (for example push the back down and hold it), then tap Stop watching. A full round takes about 6 seconds, so hold the action at least 8 seconds. <b>Fast</b> reads only the chassis computer's E000 block, which holds all 52 on/off states, several times a second, so short presses and flashing lamps show up.</p>
@@ -1675,28 +1675,29 @@ $('scanBtn').onclick = async () => {
 // Watch what answered: the items the last scan found, read again and again (22 xxxx only), changes first
 const IW = {on: false, stop: false};
 // Guided switch tests: one rider action each; the page only listens (read questions to the chassis computer)
-const TEST_ACTS = [
+const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from the bike's own messages?]
   ['horn', 'Horn', 'Press and hold the horn', 'Let go of the horn', 10],
-  ['left', 'Left indicator', 'Switch the left indicator on', 'Cancel the indicator', 8],
-  ['right', 'Right indicator', 'Switch the right indicator on', 'Cancel the indicator', 8],
-  ['cancel', 'Indicator cancel button', 'With the left indicator already on, press the cancel button once', 'Leave it', 8],
-  ['hazard', 'Hazard lights', 'Switch the hazard lights on', 'Switch the hazard lights off', 8],
-  ['high', 'High beam', 'Switch the high beam on', 'Switch back to low beam', 8],
-  ['flash', 'Headlight flash', 'Press and hold the flash button', 'Let go', 10],
-  ['fog', 'Fog light button', 'Press the fog light button once', 'Leave it', 8],
-  ['grips', 'Heated grips button', 'Press the heated grips button once', 'Leave it', 8],
-  ['seat', 'Heated seat button', 'Press the heated seat button once', 'Leave it', 8],
-  ['front', 'Front brake lever', 'Pull and hold the front brake lever', 'Let go of the lever', 10],
-  ['rear', 'Rear brake pedal', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10],
-  ['clutch', 'Clutch lever', 'Pull and hold the clutch lever', 'Let go of the clutch', 10],
-  ['screenup', 'Screen up button', 'Press and hold the screen up button', 'Let go', 10],
   ['kill', 'Kill switch', 'Move the kill switch to STOP', 'Move it back to RUN', 8],
   ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8],
   ['squat', 'Push the back down', 'Push the back of the bike down and hold it', 'Let it come back up', 10],
   ['sit', 'Sit on the bike', 'Sit on the bike and stay still', 'Get off the bike', 12],
+  ['cruise', 'Cruise control on/off button', 'Press the cruise control on/off button once', 'Press it once more to switch cruise off', 8],
+  ['cancel', 'Indicator cancel button', 'With the left indicator already on, press the cancel button once', 'Leave it', 8],
+  ['seat', 'Heated seat button', 'Press the heated seat button once', 'Leave it', 8],
+  ['screenup', 'Screen up button', 'Press and hold the screen up button', 'Let go', 10],
+  ['left', 'Left indicator', 'Switch the left indicator on', 'Cancel the indicator', 8, 1],
+  ['right', 'Right indicator', 'Switch the right indicator on', 'Cancel the indicator', 8, 1],
+  ['hazard', 'Hazard lights', 'Switch the hazard lights on', 'Switch the hazard lights off', 8, 1],
+  ['high', 'High beam', 'Switch the high beam on', 'Switch back to low beam', 8, 1],
+  ['flash', 'Headlight flash', 'Press and hold the flash button', 'Let go', 10, 1],
+  ['fog', 'Fog light button', 'Press the fog light button once', 'Leave it', 8, 1],
+  ['grips', 'Heated grips button', 'Press the heated grips button once', 'Leave it', 8, 1],
+  ['front', 'Front brake lever', 'Pull and hold the front brake lever', 'Let go of the lever', 10, 1],
+  ['rear', 'Rear brake pedal', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
+  ['clutch', 'Clutch lever', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
 ];
 const TEST = {on: false};
-$('testAct').innerHTML = TEST_ACTS.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+$('testAct').innerHTML = '<optgroup label="Not found yet">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup><optgroup label="Already known from the bike\'s messages (optional)">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)} (known)</option>`).join('') + '</optgroup>';
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
 $('testBtn').onclick = () => {
   if (IW.on) { IW.stop = true; return; }
