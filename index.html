@@ -208,11 +208,12 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <h2>Item scan</h2>
     <p class="note">Asks the engine computer, or the computer at C7 that Find the bike's computers turned up, for each of Triumph's own read items in turn and lists every one that answers, with its raw bytes. Read questions only, one at a time; nothing is changed. Ignition on, engine off or idling. 01xx and 02xx take about two minutes.</p>
     <div class="row" style="margin-top:10px">
-      <select id="scanRange" aria-label="Which items"><option value="0102">01xx and 02xx (engine readings)</option><option value="F1">F1xx (identity items)</option><option value="00">00xx (older style items)</option><option value="all">All of these</option></select>
+      <select id="scanRange" aria-label="Which items"><option value="0102">01xx and 02xx (engine readings)</option><option value="F1">F1xx (identity items)</option><option value="00">00xx (older style items)</option><option value="all">All of these</option><option value="probe">Find which ranges exist (00xx to FFxx, a few each)</option><option value="one">One range I type in</option></select>
+      <input id="scanHi" maxlength="2" size="3" placeholder="e.g. 40" aria-label="First two digits of the range" style="width:4em">
       <select id="scanWho" aria-label="Which computer"><option value="ecu">Engine computer</option><option value="C7">Chassis computer (C7)</option></select>
     </div>
     <div class="row" style="margin-top:8px"><button id="scanBtn" disabled>Start the scan</button><button id="watchBtn" disabled>Watch what answered</button><button class="shareLog pri">Share log</button></div>
-    <p class="note"><b>Watch what answered:</b> after a scan, reads the items that answered over and over for up to five minutes and puts the ones that change at the top. Read questions only. Use it to find a reading: for ride height, sit on the bike or push the back down while it runs.</p>
+    <p class="note"><b>Watch what answered:</b> after a scan, reads the items that answered over and over until you tap Stop watching, and puts the ones that change at the top. Read questions only. Do one thing per run: start it, wait ten seconds, do the one thing (for example push the back down and hold it), then tap Stop watching.</p>
     <div id="scanOut" style="margin-top:10px"></div>
   </div>
   <div class="card">
@@ -899,6 +900,7 @@ class DemoTransport {
       if (did === 'F190') return this.out('18 DA F1 C7 10 14 62 F1 90 30 30 30\r18 DA F1 C7 21 30 30 30 30 30 30 30\r18 DA F1 C7 22 30 30 30 30 30 30 30\r\r>');
       if (did === 'F18C') return this.out('18 DA F1 C7 10 08 62 F1 8C 00 10 01\r18 DA F1 C7 21 07 90 FF FF FF FF FF\r\r>');
       if (did === 'F187') return this.out('18 DA F1 C7 07 62 F1 87 54 32 33 30\r\r>');
+      if (/^02/.test(did)) return this.out(parseInt(did.slice(2), 16) <= 0x20 ? `18 DA F1 C7 04 62 ${did.slice(0, 2)} ${did.slice(2)} 01\r\r>` : '18 DA F1 C7 03 7F 22 10\r\r>');
       if (did === 'F1F3') { const v = 0x60 + Math.round(Math.random() * 4); return this.out(`18 DA F1 C7 04 62 F1 F3 ${hex(v)}\r\r>`); } // pretend moving reading, to try Watch what answered
       return this.out('18 DA F1 C7 03 7F 22 31\r\r>');
     }
@@ -1604,14 +1606,17 @@ const SCAN = {on: false, stop: false};
 $('scanBtn').onclick = async () => {
   if (SCAN.on) { SCAN.stop = true; $('scanBtn').textContent = 'Stopping…'; return; }
   if (!S.elm || MORE.busy) return;
-  const rng = $('scanRange').value, starts = {'0102': [0x01, 0x02], F1: [0xF1], '00': [0x00], all: [0x01, 0x02, 0xF1, 0x00]}[rng];
-  const dids = starts.flatMap(hi => Array.from({length: 256}, (_, lo) => (hi << 8) | lo));
-  await stopAll(); SCAN.on = true; SCAN.stop = false; MORE.busy = true;
+  const rng = $('scanRange').value, hiTyped = $('scanHi').value.trim().toUpperCase();
+  if (rng === 'one' && !/^[0-9A-F]{2}$/.test(hiTyped)) { $('scanOut').innerHTML = '<p class="note">Type the first two digits of the range, like 40 or D0, in the box next to the list.</p>'; return; }
+  const starts = rng === 'probe' ? [] : rng === 'one' ? [parseInt(hiTyped, 16)] : {'0102': [0x01, 0x02], F1: [0xF1], '00': [0x00], all: [0x01, 0x02, 0xF1, 0x00]}[rng];
+  // the range finder asks xx00 to xx03 and xxFF for every first byte, so a range with items shows up without asking all 65,536
+  const dids = rng === 'probe' ? Array.from({length: 256}, (_, hi) => [0, 1, 2, 3, 0xFF].map(lo => (hi << 8) | lo)).flat() : starts.flatMap(hi => Array.from({length: 256}, (_, lo) => (hi << 8) | lo));
+  await stopAll(); SCAN.on = true; SCAN.stop = false; MORE.busy = true; SCAN.alive = null;
   for (const id of ['ffBtn', 'o2Btn', 'absBtn', 'diagBtn', 'tbBtn']) $(id).disabled = true;
   $('scanBtn').textContent = 'Stop the scan'; $('scanBtn').disabled = false;
   const out = $('scanOut'), found = [], negs = {}; let asked = 0, silent = 0, who = null;
   const show = msg => { out.innerHTML = `<p class="note">${esc(msg)}</p>` + (found.length ? '<table><tbody>' + found.map(f => `<tr><td>${esc(hex(f.did, 4))}</td><td style="font-family:ui-monospace,Menlo,monospace">${esc(f.bytes.map(x => hex(x)).join(' ') || '(empty)')}</td></tr>`).join('') + '</tbody></table>' : ''); };
-  logLine(`# SCAN START: read items 22 ${starts.map(h => hex(h) + 'xx').join(', ')} (${dids.length} items), read questions only`);
+  logLine(`# SCAN START: read items 22 ${rng === 'probe' ? 'xx00-xx03 and xxFF for every range' : starts.map(h => hex(h) + 'xx').join(', ')} (${dids.length} items), read questions only`);
   const elm = S.elm, t0 = Date.now();
   try {
     const pick = $('scanWho').value;
@@ -1632,7 +1637,7 @@ $('scanBtn').onclick = async () => {
       let r = await elm.scanAsk(did);
       for (let n = 0; n < 3 && r.pending; n++) { await sleep(300); r = await elm.scanAsk(did); }
       if (r.pos) { found.push({did, bytes: r.pos, from: r.from}); logLine(`# SCAN 22 ${hex(did, 4)} from ${r.from}: ${r.pos.map(x => hex(x)).join(' ') || '(empty)'}`); }
-      else if (r.neg != null) negs[hex(r.neg)] = (negs[hex(r.neg)] || 0) + 1;
+      else if (r.neg != null) { negs[hex(r.neg)] = (negs[hex(r.neg)] || 0) + 1; if (rng === 'probe' && r.neg !== 0x31) { (SCAN.alive = SCAN.alive || new Set()).add(hex(did >> 8)); logLine(`# SCAN 22 ${hex(did, 4)} from ${r.from}: refused ${hex(r.neg)}, so range ${hex(did >> 8)}xx exists`); } }
       else silent++;
       if (asked % 8 === 0 || r.pos) show(`Asked ${asked} of ${dids.length} (item ${hex(did, 4)}). ${found.length} answered so far.`);
       await sleep(30);
@@ -1640,7 +1645,10 @@ $('scanBtn').onclick = async () => {
     SCAN.last = found.length ? {to: /^[0-9A-F]{2}$/.test(pick) ? pick : (elm.scanTo || null), dids: found.slice(0, 80).map(f => f.did)} : null;
     const negTxt = Object.entries(negs).map(([c, n]) => `${n} refused (${c} ${NRC[parseInt(c, 16)] || ''})`.replace(' )', ')')).join(', ');
     const sum = `${SCAN.stop ? 'Stopped' : 'Finished'} after ${asked} of ${dids.length} items in ${span(Date.now() - t0)}. ${found.length} answered${negTxt ? ', ' + negTxt : ''}${silent ? `, ${silent} got no reply` : ''}.`;
+    const live = rng === 'probe' ? [...new Set([...(SCAN.alive || []), ...found.map(f => hex(f.did >> 8))])].sort() : null;
+    if (live) logLine(`# SCAN ranges that exist: ${live.join(' ') || 'none'}`);
     logLine('# SCAN ' + sum);
+    if (live) { show(sum + ` Ranges that exist: ${live.length ? live.map(h => h + 'xx').join(', ') : 'none'}. Pick "One range I type in" to scan one in full.`); return; }
     show(sum + (found.length ? ' The answers are in the log too; save it and send it to me so I can work out what each one is.' : asked && silent === asked ? ' Nothing answered at all, so this engine computer may not take Triumph\'s own read questions from this scanner.' : ''));
   } catch (e) { logLine('# SCAN problem: ' + errText(e)); show('Problem: ' + errText(e)); }
   finally {
@@ -1668,7 +1676,7 @@ $('watchBtn').onclick = async () => {
     await elm.clearFilters();
     for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1']) await elm.cmd(c);
     await elm.scanTarget(to);
-    while (!IW.stop && S.elm && Date.now() - t0 < 300000) {
+    while (!IW.stop && S.elm && Date.now() - t0 < 900000) {
       for (const did of dids) {
         if (IW.stop || !S.elm) break;
         const r = await elm.scanAsk(did);
@@ -1681,7 +1689,7 @@ $('watchBtn').onclick = async () => {
         await sleep(20);
       }
       rounds++;
-      show(`Watching ${dids.length} items on ${to}: round ${rounds}, ${changed.size} changing. Stops by itself after five minutes (${Math.max(0, Math.round((300000 - (Date.now() - t0)) / 1000))} s left).`);
+      show(`Watching ${dids.length} items on ${to}: round ${rounds}, ${changed.size} changing. Tap Stop watching when you're done (it stops by itself after 15 minutes).`);
     }
   } catch (e) { logLine('# WATCH problem: ' + errText(e)); }
   finally {
