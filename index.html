@@ -378,7 +378,7 @@ const ADDR_LIST = [
     ['C7 E1xx-E9xx, EFxx, F2xx, F3xx', 'read items', 'Found Jan 1. E100 four-byte values; E3xx long stored blocks; EF00 may be the odometer. Not decoded yet'],
   ]],
   ['Likely, not confirmed yet', [
-    ['540', 'byte 0, bit 08', 'Sidestand down (Tiger 800 finding; the Sidestand test will check it)'],
+    ['540', 'byte 0, bit 08', 'Sidestand down (Tiger 800 finding; the Sidestand single test in Test one thing checks it). The manual says the sidestand, clutch and neutral switches are wired to the engine computer, and the chassis computer showed nothing for the sidestand on Jan 1'],
     ['540', 'byte 0, bits 01 / 04', 'Low fuel lamp / engine lamp (Tiger 800 finding)'],
     ['540', 'byte 5', 'Counter that climbs even at a stop, maybe fuel used'],
     ['569', 'byte 2, top bit', 'Cruise control engaged (seen on steady highway stretches)'],
@@ -1678,7 +1678,6 @@ const IW = {on: false, stop: false};
 const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from the bike's own messages?]
   ['horn', 'Horn', 'Press and hold the horn', 'Let go of the horn', 10],
   ['kill', 'Kill switch (also shows the fuel pump priming)', 'Move the kill switch to STOP', 'Move it back to RUN', 8],
-  ['stand', 'Sidestand', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8],
   ['squat', 'Push the back down', 'Push the back of the bike down and hold it', 'Let it come back up', 10],
   ['sit', 'Sit on the bike', 'Sit on the bike and stay still', 'Get off the bike', 12],
   ['preload', 'Suspension load setting', 'On the dash, change the suspension load setting one step (for example rider only to rider and luggage)', 'Change it back', 20],
@@ -1697,6 +1696,7 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['front', 'Front brake lever', 'Pull and hold the front brake lever', 'Let go of the lever', 10, 1],
   ['rear', 'Rear brake pedal', 'Press and hold the rear brake pedal', 'Let go of the pedal', 10, 1],
   ['clutch', 'Clutch lever', 'Pull and hold the clutch lever', 'Let go of the clutch', 10, 1],
+  ['stand', 'Sidestand (wired to the engine computer, so the chassis block should not change)', 'With the bike held upright, lift the sidestand up', 'Put the sidestand back down', 8, 1],
 ];
 const TEST = {on: false};
 $('testAct').innerHTML = '<optgroup label="Not found yet">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup><optgroup label="Already known from the bike\'s messages (optional)">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)} (known)</option>`).join('') + '</optgroup>';
