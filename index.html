@@ -561,7 +561,7 @@ const ADDR_LIST = [
   ['ABS (K-line, address 43)', [
     ['43 13 40 FF', 'Number of stored fault codes', 'Read only'],
     ['43 13 40 00', 'List of stored fault codes', 'Jan 1: one code, C1682 (lost contact with the engine computer)'],
-    ['43 14 00 00', 'Clear ABS codes', 'Works on this bike (Jan 2: reply 54 00 00). C1682 came straight back because the engine computer was off. Behind a confirm step'],
+    ['43 14 00 00', 'Clear ABS codes', 'Works on this bike (Jan 2: reply 54 00 00). C1682 only stays cleared with the kill switch on RUN, so the engine computer is awake. Behind a confirm step'],
   ]],
   ['Can\'t read without an unlock code', [
     ['18DAC1F1', 'Dash service data and service reset', 'Silent until unlocked. The unlock formula is inside TigerTool, not in its docs'],
