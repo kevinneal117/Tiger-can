@@ -152,22 +152,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
   </div>
 </section>
 
-<!-- MESSAGES -->
-<section class="tab" id="tab-msgs">
-  <div class="card">
-    <h2>Find what a button changes</h2>
-    <div class="row">
-      <button id="baseBtn" disabled>Take snapshot</button>
-      <button id="markBtn" disabled>Add marker</button>
-    </div>
-    <label class="chk"><input type="checkbox" id="onlyChanged"> <span>Show only messages that differ from the snapshot</span></label>
-    <p class="note" id="baseNote">Take a snapshot, press one handlebar button, and the bytes that change are outlined in red.</p>
-  </div>
-  <div class="card">
-    <h2><span id="idCount">0</span> message IDs seen</h2>
-    <table><thead><tr><th>ID</th><th>Data</th><th class="num">Count</th><th class="num rate">Per s</th></tr></thead><tbody id="rows"><tr><td colspan="4" class="note">Nothing yet. Connect, then start watching.</td></tr></tbody></table>
-  </div>
-</section>
+
 
 <!-- LOG -->
 <section class="tab" id="tab-log">
@@ -321,6 +306,19 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <div id="addrList"></div>
   </div>
   <div class="card">
+    <h2>Find what a button changes</h2>
+    <div class="row">
+      <button id="baseBtn" disabled>Take snapshot</button>
+      <button id="markBtn" disabled>Add marker</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="onlyChanged"> <span>Show only messages that differ from the snapshot</span></label>
+    <p class="note" id="baseNote">Take a snapshot, press one handlebar button, and the bytes that change are outlined in red.</p>
+  </div>
+  <div class="card">
+    <h2>Messages: <span id="idCount">0</span> IDs seen</h2>
+    <table><thead><tr><th>ID</th><th>Data</th><th class="num">Count</th><th class="num rate">Per s</th></tr></thead><tbody id="rows"><tr><td colspan="4" class="note">Nothing yet. Connect, then start watching.</td></tr></tbody></table>
+  </div>
+  <div class="card">
     <h2>Units</h2>
     <div class="row"><select id="units" aria-label="Units"><option value="imperial">Imperial: mph, miles, °F, psi</option><option value="metric">Metric: km/h, km, °C, bar</option></select></div>
     <p class="note">Remembered on this phone. The log always keeps the bike's own numbers.</p>
@@ -350,10 +348,9 @@ button.big{min-height:64px;font-size:18px;width:100%}
 
 <nav>
   <button class="sel" data-tab="dash">Dash</button>
-  <button data-tab="msgs">Messages</button>
   <button data-tab="log">Log</button>
   <button data-tab="diag">Diag</button>
-  <button data-tab="more">More</button>
+  <button data-tab="more">CAN</button>
 </nav>
 
 <div class="guide" id="guide" role="dialog" aria-live="assertive">
