@@ -826,6 +826,19 @@ class Elm {
       return udsReply(lines, bytes[0]);
     } finally { await this.cmd('ATSHDA' + hex(this.ecu ?? 0xD6) + 'F1'); }
   }
+  // Engine values for the dash's Engine page: standard OBD read questions only (mode 01), asked the way Kevin's bike
+  // answers (29-bit, to every engine computer, 18DB33F1; the reply comes from D6), set up once for the whole batch.
+  async engineFast(pids) {
+    const out = {};
+    try {
+      for (const c of ['ATCRA', 'ATSP7', 'ATH1', 'ATS1', 'ATCAF1', 'ATCFC1', 'ATCP18', 'ATSHDB33F1', 'ATST32']) await this.cmd(c);
+      for (const pid of pids) {
+        let lines = []; try { lines = await this.cmd('01' + hex(pid), 1500); } catch (e) { continue; }
+        for (const l of lines) { const t = l.toUpperCase().split(/\s+/), k = t.findIndex((x, j) => x === '41' && t[j + 1] === hex(pid)); if (k >= 0) { out[pid] = t.slice(k + 2).filter(x => /^[0-9A-F]{2}$/.test(x)).map(x => parseInt(x, 16)); break; } }
+      }
+    } finally { for (const c of ['ATCAF0', 'ATCFC0', 'ATSP6', 'ATH1', 'ATS1']) { try { await this.cmd(c); } catch (e) {} } }
+    return out;
+  }
   // Clear the engine computer's fault codes: standard OBD mode 04, the one clearing this page can send.
   // Kevin picked it on 2 Jan 2027. It only runs from the Fault codes card's confirm step, which sets this.clearOk.
   // Nothing here clears the chassis computer or the ABS.
@@ -919,13 +932,14 @@ class Elm {
   }
   // The chassis computer's on/off block (22 E000), read between dash rounds. Read-only, then back to listening.
   // Byte i is item E001+i: byte 5 = E006 rear preload motor up, byte 6 = E007 rear preload motor down (Jan 1 starts).
-  async c7States() {
+  async c7States(extra = []) {
     try {
       await this.clearFilters();
       for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1']) await this.cmd(c);
       await this.scanTarget('C7');
-      const r = await this.scanAsk(0xE000);
-      return r.pos || null;
+      const r = await this.scanAsk(0xE000), out = r.pos ? r.pos.slice() : null;
+      if (out) { out.extra = {}; for (const did of extra) { const x = await this.scanAsk(did); if (x.pos) out.extra[did] = x.pos; } } // e.g. E300: bytes 22-23 rear ride height
+      return out;
     } finally { for (const c of ['ATCAF0', 'ATCFC0', 'ATSP6', 'ATH1', 'ATS1']) { try { await this.cmd(c); } catch (e) {} } }
   }
   async scanAsk(did) {
@@ -1105,6 +1119,10 @@ class DemoTransport {
       [0x2F0, [this.mode || 0x22, 0, cnt, 0]],
       [0x500, [0, 6 + Math.floor(t / 30) % 2, 0, 0, cnt, 1, 0, 1]],
       [0x501, [0, 0, 0, 0xD7, 0x09, 0, 0xFF, 0xFF]],
+      [0x530, [0, 0, Math.round(k * 0.95) & 255, Math.round(k * 0.95) >> 8, 0, 0, 0x08, 0]],
+      [0x550, [0x05, 0x90, 0x01, 0x06, 0x88, 0, 0, this.mode || 0x22]],
+      [0x570, [Math.round(rpm / 60) & 255, 0x10, 0x5E, 0x03, 0, 0, 0, 0]],
+      [0x504, [0xB0, 0x47, 0xBA, 0x48, 0x02, 0x02]],
       [0x567, [(this.horn ? 0x56 : 0x55) ^ (this.fogBtn ? 0xC0 : 0), 0x55, this.cancel ? 0x59 : 0x55, 0x95, 0x0A, 0, 0xEB, 0x08]],
       ...(() => { const w = v => [v & 255, v >> 8], ay = 2048 + (this.upright ? 5 : -78), az = 2048 + (this.upright ? 390 : 379); return [[0x276, [...w(2063), ...w(ay), ...w(az), cnt & 15, 0]], [0x274, [...w(32768), 0, 0, 0, 0, cnt & 15, 0]]]; })(),
       ...(Math.floor(t * 25) % 25 === 0 ? [[0x600, [Math.floor(t) % 2 ? 0x10 : 0x00, 0x8C, 0x3C, 0x00, 0, 0, 0, 0]]] : []),
@@ -1129,7 +1147,7 @@ class DemoTransport {
     else if (c === '04') { this.engCleared = true; msg = [0x44]; }
     else if (c === '07') msg = [0x47, 0x00];
     else if (/^02[0-9A-F]{2}00$/.test(c)) { const pid = q[1]; const v = {0x02: [0x00, 0x00]}[pid]; msg = v ? [0x42, pid, 0x00, ...v] : [0x7F, 0x02, 0x12]; }
-    else if (/^01[0-9A-F]{2}$/.test(c)) { const pid = q[1]; const v = {0x03: [0x02, 0x00], 0x13: [0x01], 0x14: [Math.round(20 + Math.random() * 150), 0x82], 0x06: [0x82], 0x07: [0x7E], 0x04: [0x2A], 0x05: [128]}[pid]; msg = v ? [0x41, pid, ...v] : [0x7F, 0x01, 0x12]; }
+    else if (/^01[0-9A-F]{2}$/.test(c)) { const pid = q[1]; const v = {0x03: [0x02, 0x00], 0x13: [0x01], 0x14: [Math.round(20 + Math.random() * 150), 0x82], 0x06: [0x82], 0x07: [0x7E], 0x04: [0x2A], 0x05: [128], 0x0B: [0x2C], 0x0E: [0x94], 0x0F: [0x3C], 0x11: [0x2A]}[pid]; msg = v ? [0x41, pid, ...v] : [0x7F, 0x01, 0x12]; }
     const frames = [];
     if (msg.length <= 7) frames.push([msg.length, ...msg]);
     else {
@@ -1205,7 +1223,7 @@ class DemoTransport {
       return this.out('18 DA F1 C1 03 7F 22 33\r\r>');
     }
     if (this.sp === '7' && this.sh === 'DAD6F1' && !this.caf && (c === '03190108' || c === '03190208')) return this.out(this.cra == null && !this.cm ? this.uds(c.slice(2)) : 'NO DATA\r\r>');
-    if (this.sp === '7' && this.sh === 'DB33F1' && (['0902', '0904', '090A', '0101', '03', '04', '07'].includes(c) || /^02[0-9A-F]{2}00$/.test(c) || (/^01(03|13|14|06|07|04|05)$/.test(c) && this.caf))) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>');
+    if (this.sp === '7' && this.sh === 'DB33F1' && (['0902', '0904', '090A', '0101', '03', '04', '07'].includes(c) || /^02[0-9A-F]{2}00$/.test(c) || (/^01(03|13|14|06|07|04|05|0B|0E|0F|11)$/.test(c) && this.caf))) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>');
     if (c === 'ATMA') {
       let sent = 0; const unfiltered = this.cra == null && this.cm === 0;
       this.mon = setInterval(() => {
@@ -1465,7 +1483,7 @@ async function watch(forced) {
   S.watchMode = mode;
   let plan;
   if (mode === 'guided') plan = guidedPlan;
-  else if (mode === 'dash') { let n = 0; plan = () => { const k = n++; return [...DASH_ROUND, ...(k % 2 === 0 ? [0x274, 0x276] : []), ...(k % 4 === 0 ? [0x550, 0x569, 0x500, 0x530] : [])].map(id => ({f: {id}, ms: DASH_DWELL[id] || 450})); }; }
+  else if (mode === 'dash') plan = dashPlan; // what the dash page on show needs (dashPlan, below)
   else if (mode === 'one') {
     const id = parseInt($('oneId').value, 16);
     if (!(id >= 0 && id <= 0x7FF)) { alertBox('Type an ID in hex, from 000 to 7FF.'); return stopAll(); }
@@ -1498,14 +1516,48 @@ async function watch(forced) {
         setState('Watching', 'on');
       }
     }
-    if (mode === 'dash' && live() && !S.recovering && elm.c7States) { try { const b = await elm.c7States(); if (b && b.length >= 7) { const up = !!b[5], down = !!b[6]; dashFeed('put', 'preUp', up); dashFeed('put', 'preDown', down); const k = up ? 'up' : down ? 'down' : 'off'; if (k !== S.preState) { if (S.preState != null || k !== 'off') logLine('# PRELOAD MOTOR ' + k.toUpperCase() + ' (C7 E006 up ' + hex(b[5]) + ', E007 down ' + hex(b[6]) + ')'); S.preState = k; } } } catch (e) {} }
-    if (mode === 'dash' && performance.now() - (S.engAt || 0) > 20000 && live() && !S.recovering) { S.engAt = performance.now(); try { const o = decodeObd(await elm.obd([0x05, 0x0F])); if (o.coolant != null) dashFeed('put', 'coolant', o.coolant); if (o.intake != null) dashFeed('put', 'intake', o.intake); } catch (e) {} }
+    if (mode === 'dash' && live() && !S.recovering && !(S.dashPage === 'performance' && S.perfRun)) { try { await dashExtras(elm, live); } catch (e) {} }
     if (performance.now() - lastV > 15000 && live() && !S.recovering) { lastV = performance.now(); const v = await elm.voltage(); setVolt(v); }
   }
   if (run === S.run) S.watchMode = null;
   if (S.elm && !S.recovering) setState('Connected', 'on');
 }
 
+// The dash's pages each watch only what they show. The bike's own messages 500-57F come through the Vgate together
+// without a break (speed and rpm about 21 times a second, Kevin's ride log of 1 Jan), so the dash listens to that range
+// for seconds at a time instead of hopping from one ID to the next. The motion sensor (270-27F) gets short visits.
+S.dashPage = 'riding';
+window.__tigerDashPage = name => { S.dashPage = name; S.dashPageAt = performance.now(); if (S.watchMode === 'dash' && S.elm && S.elm.monitoring) S.elm.stopMonitor().catch(() => {}); }; // cut the current wait short
+window.__tigerPerfRun = on => { S.perfRun = on; };
+const BUS = {cf: 0x500, cm: 0x780}, IMU = {cf: 0x270, cm: 0x7F0};
+function dashPlan() {
+  const pg = S.dashPage;
+  if (pg === 'performance') return S.perfRun ? [{f: BUS, ms: 5000}] : [{f: BUS, ms: 1500}, {f: IMU, ms: 600}]; // a timed run keeps the speed coming without a gap
+  if (pg === 'suspension') return [{f: IMU, ms: 1200}, {f: BUS, ms: 900}];
+  if (pg === 'engine') return [{f: BUS, ms: 800}];
+  return [{f: BUS, ms: 2500}, {f: IMU, ms: 300}]; // riding and trip
+}
+let dashRound = 0;
+async function dashExtras(elm, live) { // between listening rounds: only what the page on show needs, read questions only
+  const pg = S.dashPage, k = dashRound++;
+  if (pg === 'engine') {
+    const o = await elm.engineFast([0x04, 0x05, 0x06, 0x0B, 0x0E, 0x0F, 0x11, 0x03, 0x14]);
+    const P = (k2, v) => dashFeed('put', k2, v), d = o;
+    if (Object.keys(d).length) P('eAt', true);
+    if (d[0x05]) P('coolant', d[0x05][0] - 40); if (d[0x0F]) P('intake', d[0x0F][0] - 40);
+    if (d[0x04]) P('eload', d[0x04][0] * 100 / 255); if (d[0x06]) P('estft', (d[0x06][0] - 128) * 100 / 128);
+    if (d[0x0B]) P('emap', d[0x0B][0]); if (d[0x0E]) P('etim', d[0x0E][0] / 2 - 64); if (d[0x11]) P('etps', d[0x11][0] * 100 / 255);
+    if (d[0x14]) P('eo2', d[0x14][0] / 200);
+    if (d[0x03]) P('eloop', {1: 'Open loop, warming up', 2: 'Closed loop', 4: 'Open loop, load or slowing', 8: 'Open loop, fault', 16: 'Closed loop, sensor fault'}[d[0x03][0]] || 'Code ' + hex(d[0x03][0]));
+    return;
+  }
+  if (pg === 'suspension' || k % 2 === 0) { // preload motor up / down on every page, the ride height on the suspension page
+    const b = await elm.c7States(pg === 'suspension' ? [0xE300] : []);
+    if (b && b.length >= 7) { const up = !!b[5], down = !!b[6]; dashFeed('put', 'preUp', up); dashFeed('put', 'preDown', down); const st = up ? 'up' : down ? 'down' : 'off'; if (st !== S.preState) { if (S.preState != null || st !== 'off') logLine('# PRELOAD MOTOR ' + st.toUpperCase() + ' (C7 E006 up ' + hex(b[5]) + ', E007 down ' + hex(b[6]) + ')'); S.preState = st; } }
+    if (b && b.extra && b.extra[0xE300] && b.extra[0xE300].length >= 24) dashFeed('put', 'rideH', (b.extra[0xE300][22] << 8) | b.extra[0xE300][23]);
+  }
+  if (performance.now() - (S.engAt || 0) > 30000 && pg !== 'performance') { S.engAt = performance.now(); try { const o = await elm.engineFast([0x0F]); if (o[0x0F]) dashFeed('put', 'intake', o[0x0F][0] - 40); } catch (e) {} } // intake air: only the engine computer has it. Coolant now comes from the bus (570)
+}
 // While a guided test runs: dwell on the ID ranges seen so far (2xx and 5xx on the Tiger), and look at one other
 // range each round so a message that only appears when a button is pressed still gets caught.
 let gRot = 0;

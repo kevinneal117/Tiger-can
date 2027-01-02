@@ -111,6 +111,40 @@ body.shift .arc .seg.on{fill:var(--accent);animation:blink .16s steps(2) infinit
   .tile span{font-size:min(2cqh,3cqw)}.tile b{font-size:min(5cqh,7.5cqw)}
 }
 
+/* ---------- pages: swipe left or right; page 1 is the riding dash ---------- */
+#pages{position:relative;height:100%;min-height:0;overflow:hidden}
+#pages>section{position:absolute;inset:0;visibility:hidden}
+#pages>section.cur{visibility:visible}
+#app.split-left #pages{order:2}
+#dots{position:absolute;left:50%;bottom:max(4px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;z-index:3;pointer-events:none}
+#dots i{width:8px;height:8px;border-radius:4px;background:var(--line)}
+#dots i.on{background:var(--ink)}
+.pg{container-type:size;display:grid;grid-template-rows:auto 1fr;gap:2cqh;padding:2cqh 3cqw 5cqh;background:linear-gradient(var(--bg2),var(--bg) 60%)}
+:root.day .pg{background:var(--bg)}
+.pg header{display:flex;justify-content:space-between;align-items:baseline;font-size:min(4cqh,2.4cqw);color:var(--dim)}
+.pg header b{color:var(--ink);font-weight:600;font-size:1.3em}
+.grid{display:grid;grid-template-columns:repeat(var(--cols,4),1fr);grid-auto-rows:1fr;gap:0;min-height:0;border-top:1px solid var(--line)}
+.rd{display:grid;align-content:center;gap:.6cqh;padding:1.2cqh 1.8cqw;border-bottom:1px solid var(--line);border-left:1px solid var(--line);min-height:0}
+.rd:nth-child(4n+1){border-left:0}
+.rd span{font-size:min(3.4cqh,2cqw);color:var(--dim)}
+.rd b{font-size:min(9cqh,5cqw);font-weight:500;font-variant-numeric:tabular-nums;line-height:1.05}
+.rd b em{font-style:normal;font-size:.42em;color:var(--dim);margin-left:.15em}
+.rd small{font-size:min(3cqh,1.8cqw);color:var(--dim)}
+.rd.hot b{color:var(--red)}.rd.cold b{color:var(--blue)}.rd.go b{color:var(--green)}
+.perf{display:grid;grid-template-columns:1fr 1fr;gap:2cqw;min-height:0}
+.perf .grid{--cols:2}
+.perf .rd:nth-child(4n+1){border-left:1px solid var(--line)}.perf .rd:nth-child(2n+1){border-left:0}
+#gChart{width:100%;height:100%;min-height:0;display:block}
+.chartBox{display:grid;grid-template-rows:auto 1fr;min-height:0;border-top:1px solid var(--line)}
+.chartBox span{font-size:min(3.4cqh,2cqw);color:var(--dim);padding:1cqh 0}
+#perfState{color:var(--ink)}
+@container (aspect-ratio < 1.15){
+  .grid{--cols:2}.rd:nth-child(4n+1){border-left:1px solid var(--line)}.rd:nth-child(2n+1){border-left:0}
+  .rd span{font-size:min(2.4cqh,3.4cqw)}.rd b{font-size:min(5.5cqh,8cqw)}.rd small{font-size:min(2cqh,3cqw)}
+  .pg header{font-size:min(2.6cqh,3.8cqw)}
+  .perf{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
+}
+
 /* ---------- nav side (placeholder until a way is picked) ---------- */
 #nav{flex-direction:column;justify-content:center;align-items:center;gap:12px;padding:24px;background:var(--bg2);border-left:2px solid var(--line);text-align:center;color:var(--dim)}
 #app.split-left #nav{border-left:0;border-right:2px solid var(--line)}
@@ -142,7 +176,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
 </head>
 <body>
 <div id="app">
-  <section class="dash" id="dash">
+ <div id="pages">
+  <section class="dash cur" id="dash" data-name="riding">
     <div class="top">
       <div class="lamp turn g" id="l-left" aria-label="Left turn"><svg viewBox="0 0 24 24"><path d="M2 12 11 4v5h11v6H11v5z"/></svg></div>
       <div class="lamps">
@@ -183,6 +218,24 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
       <div class="tile" id="st-trip"><span>Trip</span><b><i id="trip">0.0</i><em id="tripU">mi</em></b></div>
     </div>
   </section>
+  <section class="pg" data-name="suspension" id="pg-suspension">
+    <header><b>Suspension</b><span class="pclock">--:--</span></header>
+    <div class="grid"><div class="rd" id="r-tpf"><span>Front tyre</span><b><i id="v-tpf">--</i><em id="u-tpf">psi</em></b><small id="s-tpf"></small></div><div class="rd" id="r-tpr"><span>Rear tyre</span><b><i id="v-tpr">--</i><em id="u-tpr">psi</em></b><small id="s-tpr"></small></div><div class="rd" id="r-rh"><span>Rear ride height</span><b><i id="v-rh">--</i><em id="u-rh"></em></b><small id="s-rh"></small></div><div class="rd" id="r-pre"><span>Preload motor</span><b><i id="v-pre">--</i><em id="u-pre"></em></b><small id="s-pre"></small></div><div class="rd" id="r-lean"><span>Lean now</span><b><i id="v-lean">--</i><em id="u-lean">°</em></b><small id="s-lean"></small></div><div class="rd" id="r-lml"><span>Most lean left</span><b><i id="v-lml">--</i><em id="u-lml">°</em></b><small id="s-lml"></small></div><div class="rd" id="r-lmr"><span>Most lean right</span><b><i id="v-lmr">--</i><em id="u-lmr">°</em></b><small id="s-lmr"></small></div><div class="rd" id="r-damp2"><span>Damping</span><b><i id="v-damp2">--</i><em id="u-damp2"></em></b><small id="s-damp2"></small></div></div>
+  </section>
+  <section class="pg" data-name="engine" id="pg-engine">
+    <header><b>Engine</b><span class="pclock">--:--</span></header>
+    <div class="grid"><div class="rd" id="r-clt"><span>Coolant</span><b><i id="v-clt">--</i><em id="u-clt">°F</em></b><small id="s-clt"></small></div><div class="rd" id="r-iat"><span>Intake air</span><b><i id="v-iat">--</i><em id="u-iat">°F</em></b><small id="s-iat"></small></div><div class="rd" id="r-bat"><span>Battery</span><b><i id="v-bat">--</i><em id="u-bat">V</em></b><small id="s-bat"></small></div><div class="rd" id="r-tps"><span>Throttle valve</span><b><i id="v-tps">--</i><em id="u-tps">%</em></b><small id="s-tps"></small></div><div class="rd" id="r-o2"><span>Oxygen sensor</span><b><i id="v-o2">--</i><em id="u-o2">V</em></b><small id="s-o2"></small></div><div class="rd" id="r-load"><span>Engine load</span><b><i id="v-load">--</i><em id="u-load">%</em></b><small id="s-load"></small></div><div class="rd" id="r-map"><span>Manifold pressure</span><b><i id="v-map">--</i><em id="u-map">kPa</em></b><small id="s-map"></small></div><div class="rd" id="r-tim"><span>Ignition timing</span><b><i id="v-tim">--</i><em id="u-tim">°</em></b><small id="s-tim"></small></div><div class="rd" id="r-stft"><span>Short-term fuel trim</span><b><i id="v-stft">--</i><em id="u-stft">%</em></b><small id="s-stft"></small></div><div class="rd" id="r-loop"><span>Fuel system</span><b><i id="v-loop">--</i><em id="u-loop"></em></b><small id="s-loop"></small></div><div class="rd" id="r-rpm2"><span>Engine speed</span><b><i id="v-rpm2">--</i><em id="u-rpm2">rpm</em></b><small id="s-rpm2"></small></div><div class="rd" id="r-egv"><span>Engine computer</span><b><i id="v-egv">--</i><em id="u-egv"></em></b><small id="s-egv"></small></div></div>
+  </section>
+  <section class="pg" data-name="trip" id="pg-trip">
+    <header><b>Trip</b><span class="pclock">--:--</span></header>
+    <div class="grid"><div class="rd" id="r-fuel"><span>Fuel</span><b><i id="v-fuel">--</i><em id="u-fuel"></em></b><small id="s-fuel"></small></div><div class="rd" id="r-rng"><span>Range</span><b><i id="v-rng">--</i><em id="u-rng">mi</em></b><small id="s-rng"></small></div><div class="rd" id="r-ride"><span>Riding time</span><b><i id="v-ride">--</i><em id="u-ride"></em></b><small id="s-ride"></small></div><div class="rd" id="r-stop2"><span>Stopped time</span><b><i id="v-stop2">--</i><em id="u-stop2"></em></b><small id="s-stop2"></small></div><div class="rd" id="r-avg"><span>Moving average</span><b><i id="v-avg">--</i><em id="u-avg">mph</em></b><small id="s-avg"></small></div><div class="rd" id="r-top"><span>Top speed</span><b><i id="v-top">--</i><em id="u-top">mph</em></b><small id="s-top"></small></div><div class="rd" id="r-tlml"><span>Most lean left</span><b><i id="v-tlml">--</i><em id="u-tlml">°</em></b><small id="s-tlml"></small></div><div class="rd" id="r-tlmr"><span>Most lean right</span><b><i id="v-tlmr">--</i><em id="u-tlmr">°</em></b><small id="s-tlmr"></small></div><div class="rd" id="r-hclt"><span>Highest coolant</span><b><i id="v-hclt">--</i><em id="u-hclt">°F</em></b><small id="s-hclt"></small></div><div class="rd" id="r-fill"><span>Since fill-up</span><b><i id="v-fill">--</i><em id="u-fill">mi</em></b><small id="s-fill"></small></div><div class="rd" id="r-tripd"><span>Trip</span><b><i id="v-tripd">--</i><em id="u-tripd">mi</em></b><small id="s-tripd"></small></div><div class="rd" id="r-tlen"><span>Trip started</span><b><i id="v-tlen">--</i><em id="u-tlen"></em></b><small id="s-tlen"></small></div></div>
+  </section>
+  <section class="pg" data-name="performance" id="pg-performance">
+    <header><b>Performance</b><span class="pclock">--:--</span></header>
+    <div class="perf"><div class="grid"><div class="rd" id="r-p1"><span>0-60 mph</span><b><i id="v-p1">--</i><em id="u-p1">s</em></b><small id="s-p1"></small></div><div class="rd" id="r-p2"><span>0-100 mph</span><b><i id="v-p2">--</i><em id="u-p2">s</em></b><small id="s-p2"></small></div><div class="rd" id="r-p3"><span>60-100 mph</span><b><i id="v-p3">--</i><em id="u-p3">s</em></b><small id="s-p3"></small></div><div class="rd" id="r-p4"><span>0-30 mph</span><b><i id="v-p4">--</i><em id="u-p4">s</em></b><small id="s-p4"></small></div><div class="rd" id="r-p5"><span>1/8 mile</span><b><i id="v-p5">--</i><em id="u-p5">s</em></b><small id="s-p5"></small></div><div class="rd" id="r-p6"><span>1/4 mile</span><b><i id="v-p6">--</i><em id="u-p6">s</em></b><small id="s-p6"></small></div></div><div class="chartBox"><span><b id="perfState">Ready: stop, then pull away</b> · g forward (white) and sideways (orange)</span><canvas id="gChart"></canvas></div></div>
+  </section>
+  <div id="dots"></div>
+ </div>
   <aside id="nav">
     <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/><path d="M50 14 61 50 50 86 39 50z"/></svg>
     <h3>Navigation side</h3>
@@ -212,6 +265,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
       <label class="field">Shift light at (rpm)<input id="shiftIn" type="number" inputmode="numeric" min="3000" max="12000" step="250"></label>
     </div>
     <button class="btn" id="tripBtn">Reset trip</button>
+    <p class="note">Resets the trip distance, riding and stopped time, average and top speed, most lean and highest coolant.</p>
+    <button class="btn" id="fillBtn">Filled up: reset Since fill-up</button>
+    <button class="btn" id="perfBtn">Clear performance times</button>
     <p class="note">This dash only listens. It asks the scanner for readings and never sends anything to the bike's computers.</p>
   </div>
 </div>
@@ -237,6 +293,54 @@ function withTimeout(p, ms, msg) { let t; return Promise.race([p, new Promise((_
 const sig = {};
 const put = (k, v) => { const now = performance.now(); sig[k] = {v, at: now, onAt: v ? now : sig[k] && sig[k].onAt}; };
 
+// ---- Performance timing, from true road speed (530, about 21 readings a second through the Vgate) ----
+const PERF = {state: 'idle', t0: 0, last: null, dist: 0, vmax: 0, res: {}, gaps: 0, best: (() => { try { return JSON.parse(localStorage.getItem('tigerdash.perfBest') || '{}'); } catch (e) { return {}; } })()};
+function perfTargets() { // [key, kind, from km/h, to km/h or metres]
+  const M = 1.609344;
+  return SET.imp ? [['p1', 'speed', 0, 60 * M], ['p2', 'speed', 0, 100 * M], ['p3', 'speed', 60 * M, 100 * M], ['p4', 'speed', 0, 30 * M], ['p5', 'dist', 0, 201.168], ['p6', 'dist', 0, 402.336]]
+    : [['p1', 'speed', 0, 100], ['p2', 'speed', 0, 160], ['p3', 'speed', 80, 120], ['p4', 'speed', 0, 50], ['p5', 'dist', 0, 201.168], ['p6', 'dist', 0, 402.336]];
+}
+function perfNotify(on) { try { window.parent.__tigerPerfRun && window.parent.__tigerPerfRun(on); } catch (e) {} }
+function perfSample(t, v) {
+  const P = PERF; P.last = {t, v};
+  (P.vh = P.vh || []).push({t, v}); while (P.vh.length > 2 && t - P.vh[0].t > 600) P.vh.shift();
+  const o = P.vh[0], acc = GBUF.length && GBUF[GBUF.length - 1].fromAcc && t - GBUF[GBUF.length - 1].t < 400;
+  if (!acc && t - o.t > 250) gPush((v - o.v) / 3.6 / ((t - o.t) / 1000) / 9.81, null, false); // forward g from the change in speed over about half a second
+  if (v <= 1) {
+    if (P.state === 'run') perfEnd('stopped');
+    P.state = 'armed'; P.t0 = t; P.v0 = v; return;
+  }
+  if (P.state === 'armed') { // start the clock where the speed line meets zero, not at the last reading under 1 km/h
+    const slope = (v - P.v0) / (t - P.t0); if (slope > 0 && P.v0 > 0) P.t0 = Math.max(P.t0 - 150, P.t0 - P.v0 / slope);
+    P.state = 'run'; P.dist = 0; P.vmax = 0; P.res = {}; P.cross = {}; P.gaps = 0; P.prev = {t: P.t0, v: 0}; perfNotify(true);
+  }
+  if (P.state !== 'run') return;
+  const a = P.prev, dt = (t - a.t) / 1000; if (dt <= 0) return;
+  if (dt > 0.3) P.gaps++;
+  const d0 = P.dist; P.dist += (a.v + v) / 2 / 3.6 * dt; P.vmax = Math.max(P.vmax, v);
+  for (const [k, kind, from, to] of perfTargets()) {
+    if (kind === 'speed') {
+      for (const T of [from, to]) if (T > 0 && P.cross[T] == null && a.v < T && v >= T) P.cross[T] = a.t + (t - a.t) * (T - a.v) / (v - a.v);
+      const s0 = from > 0 ? P.cross[from] : P.t0, s1 = P.cross[to];
+      if (P.res[k] == null && s0 != null && s1 != null) P.res[k] = {s: (s1 - s0) / 1000, rough: P.gaps > 0};
+    } else if (P.res[k] == null && d0 < to && P.dist >= to) {
+      const tt = a.t + (t - a.t) * (to - d0) / (P.dist - d0);
+      P.res[k] = {s: (tt - P.t0) / 1000, trap: v, rough: P.gaps > 0};
+    }
+  }
+  P.prev = {t, v};
+  if ((t - P.t0) > 60000 || v < P.vmax - 15) perfEnd(v < P.vmax - 15 ? 'slowed' : 'time');
+}
+function perfEnd(why) {
+  const P = PERF; if (P.state !== 'run') return;
+  P.state = 'done'; P.why = why; perfNotify(false);
+  for (const [k, r] of Object.entries(P.res)) if (!r.rough && (!P.best[k] || r.s < P.best[k])) P.best[k] = r.s;
+  try { localStorage.setItem('tigerdash.perfBest', JSON.stringify(P.best)); } catch (e) {}
+}
+// g samples for the chart: from the accelerometer (276) when it is heard, or worked out from the speed in between
+const GBUF = [];
+function gPush(fx, fy, fromAcc) { const t = performance.now(); GBUF.push({t, fx, fy, fromAcc}); while (GBUF.length && t - GBUF[0].t > 10000) GBUF.shift(); }
+
 // What each bus message means on Kevin's Tiger (found in his logs of 9-10 Dec 2026).
 // Any source that hears bus frames (the Vgate now, a faster adapter later) feeds them through here.
 function decode(id, d) {
@@ -246,13 +350,14 @@ function decode(id, d) {
     case 0x540: if (d.length >= 1) { const g = d[0] >> 4; put('gear', g >= 1 && g <= 6 ? g : 0); put('stand', !!(d[0] & 8)); } break; // bit 3: side stand down  // top 4 bits: gear, 0 = neutral
     case 0x501: if (d.length >= 5) { put('left', !!(d[1] & 4)); put('right', !!(d[1] & 8)); put('fog', !!(d[1] & 0x10)); put('grips', d[4] >> 5); if (d.length >= 6) put('seat', d[5]); } break; // byte 5: heated seat 00 off, 01 low, 02 high (Kevin's test, 1 Jan 2027)
     case 0x555: if (d.length >= 1) put('high', !!(d[0] & 1)); break;
-    case 0x570: if (d.length >= 2) { put('clutch', !!(d[1] & 8)); put('brake', !!(d[1] & 0x40)); } break;
+    case 0x570: if (d.length >= 2) { put('clutch', !!(d[1] & 8)); put('brake', !!(d[1] & 0x40)); } if (d.length >= 4) { const c = le16(d, 2) / 10; if (c > -40 && c < 150) put('coolant', c); } break; // bytes 2-3: coolant, low byte first, /10 °C (matched the engine computer, Dec 9)
     case 0x500: if (d.length >= 8) { put('brake', !!(d[7] & 4)); put('damp', d[1]); } break; // byte 1: suspension damping setting (Kevin's test, 1 Jan 2027)
-    case 0x550: if (d.length >= 3) put('range', le16(d, 1)); if (d.length >= 8) put('mode', d[7]); break; // km to empty; byte 7 ride mode (Kevin's test, 1 Jan 2027)
+    case 0x550: if (d.length >= 3) put('range', le16(d, 1)); if (d.length >= 4) put('fuelBars', d[3]); if (d.length >= 8) put('mode', d[7]); break; // byte 3 fuel gauge bars // km to empty; byte 7 ride mode (Kevin's test, 1 Jan 2027)
     case 0x569: if (d.length >= 3) put('cruise', !!(d[2] & 0x80)); break;        // cruise engaged
+    case 0x504: if (d.length >= 6) { put('tpf', d[4] === 0x42 ? null : d[0] * 0.2); put('ttf', d[4] === 0x42 ? null : d[1] - 50); put('tpr', d[5] === 0x42 ? null : d[2] * 0.2); put('ttr', d[5] === 0x42 ? null : d[3] - 50); put('tsf', d[4]); put('tsr', d[5]); } break; // tyres: psi x5, °C + 50, status 42 = not heard yet
     case 0x274: if (d.length >= 2) put('lean', (le16(d, 0) - 32768) * 180 / 32768); break; // lean angle, left minus; 0 until the bike has moved since switch-on
-    case 0x276: if (d.length >= 6) put('tilt', Math.atan2(le16(d, 2) - 2048, le16(d, 4) - 2048) * 180 / Math.PI); break; // tilt from the accelerometer (Kevin's lean test, 1 Jan 2027)
-    case 0x530: if (d.length >= 7) { put('cruiseArm', !!(d[6] & 1)); put('cruiseSet', !!(d[6] & 2)); } break; // byte 6: 01 cruise on (lamp), 02 cruise set (Kevin's tests, 1 Jan 2027)
+    case 0x276: if (d.length >= 6) { const w = i => (le16(d, i) & 0xFFF) - 2048; put('tilt', Math.atan2(w(2), w(4)) * 180 / Math.PI); put('ax', w(0) / 387); put('ay', w(2) / 387); gPush(w(0) / 387, w(2) / 387, true); } break; // accelerometer: forward, sideways, up, about 387 counts per g // tilt from the accelerometer (Kevin's lean test, 1 Jan 2027)
+    case 0x530: if (d.length >= 4) { const v = le16(d, 2) / 10; put('tkmh', v); perfSample(performance.now(), v); } if (d.length >= 7) { put('cruiseArm', !!(d[6] & 1)); put('cruiseSet', !!(d[6] & 2)); } break; // bytes 2-3 true road speed /10 km/h // byte 6: 01 cruise on (lamp), 02 cruise set (Kevin's tests, 1 Jan 2027)
   }
 }
 
@@ -469,7 +574,12 @@ class DemoSource {
       decode(0x540, [gear ? gear << 4 : 0x02, 0, 0, Math.floor(dist * 20) & 255, 0, 0, 0, 0]);
       decode(0x501, [0, flashT < .4 ? lamps : lamps & 0x10, 0, 0, 0x69, 0, 0, 0]);
       decode(0x555, [x.high ? 0x43 : 0x42, 0, x.high ? 4 : 3, 0, 0, 0, 0, 0]);
-      decode(0x570, [Math.round(rpm / 60), (now < clutchUntil || x.neutral ? 8 : 0) | (x.brake ? 0x40 : 0), 0, 0, 0, 0, 0, 0]);
+      const c10 = Math.round(coolant * 10), tk = Math.round(kmh * 9.5), fwd = Math.round(2048 + (acc * (target > kmh ? 1 : target < kmh - 1 ? -1 : 0)) / 3.6 / 9.81 * 387 * 0.9 * (target === kmh ? 0 : 1)), side = Math.round(2048 + Math.sin(now / 2500) * 60);
+      decode(0x570, [Math.round(rpm / 60), (now < clutchUntil || x.neutral ? 8 : 0) | (x.brake ? 0x40 : 0), c10 & 255, c10 >> 8, 0, 0, 0, 0]);
+      decode(0x530, [0, 0, tk & 255, tk >> 8, 0, 0, 0x08, 0]);
+      decode(0x504, [178, 71, 186, 72, 0x02, 0x02]);
+      decode(0x276, [fwd & 255, fwd >> 8, side & 255, side >> 8, 0x83, 0x09]);
+      decode(0x274, [0, (32768 + Math.round(Math.sin(now / 2500) * 2500)) >> 8, 0, 0]);
       const rg = Math.round(range); decode(0x550, [0, rg & 255, rg >> 8, 0, 0, 0, 0, 0]);
       decode(0x569, [0, 0, x.cruise ? 0xC1 : 0x41, 0, 0, 0, 0x1A, 0]);
       put('coolant', coolant); put('intake', 14); put('volt', 14.1 - (gear === 0 ? 0.5 : 0));
@@ -644,10 +754,121 @@ function draw() {
 }
 setInterval(draw, 100);
 
+/* ---------- pages ---------- */
+const PAGES = [...document.querySelectorAll('#pages > section')];
+let pageNow = Math.max(0, Math.min(PAGES.length - 1, +store.get('tigerdash.page', 0) || 0));
+function pageName() { return PAGES[pageNow].dataset.name; }
+function goPage(i) {
+  pageNow = (i + PAGES.length) % PAGES.length;
+  PAGES.forEach((p, j) => p.classList.toggle('cur', j === pageNow));
+  $('dots').innerHTML = PAGES.map((_, j) => `<i class="${j === pageNow ? 'on' : ''}"></i>`).join('');
+  store.set('tigerdash.page', String(pageNow));
+  try { window.parent.__tigerDashPage && window.parent.__tigerDashPage(pageName()); } catch (e) {} // the page watches only what this page needs
+  if (pageName() === 'riding') setTimeout(drawTach, 0);
+}
+let swipe = null, swiped = false;
+$('pages').addEventListener('pointerdown', e => { swipe = {x: e.clientX, y: e.clientY}; swiped = false; });
+$('pages').addEventListener('pointerup', e => { if (!swipe) return; const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y; swipe = null; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; goPage(pageNow + (dx < 0 ? 1 : -1)); } });
+addEventListener('keydown', e => { if (e.key === 'ArrowRight') goPage(pageNow + 1); if (e.key === 'ArrowLeft') goPage(pageNow - 1); });
+
+// trip figures, worked out on the phone from the bike's own readings; kept between visits
+const ST = (() => { try { return Object.assign({ride: 0, stop: 0, movDist: 0, top: 0, lml: 0, lmr: 0, hclt: null, fill: 0, start: Date.now(), lmlS: 0, lmrS: 0}, JSON.parse(store.get('tigerdash.stats', '{}'))); } catch (e) { return {ride: 0, stop: 0, movDist: 0, top: 0, lml: 0, lmr: 0, hclt: null, fill: 0, start: Date.now(), lmlS: 0, lmrS: 0}; } })();
+let statAt = performance.now();
+function stats() {
+  const now = performance.now(), dt = (now - statAt) / 1000; statAt = now;
+  if (dt > 1) return; // the phone slept or the tab was hidden
+  const live = SET.src !== 'demo', ms = live ? 3000 : 1000, kmh = val('kmh');
+  if (kmh != null && fresh('kmh', ms)) {
+    if (kmh > 2) { ST.ride += dt; ST.movDist += kmh * dt / 3600; } else ST.stop += dt;
+    ST.fill += kmh * dt / 3600; ST.top = Math.max(ST.top, kmh);
+  }
+  const ln = val('lean');
+  if (ln != null && fresh('lean', 2000) && Math.abs(ln) < 70) { if (ln < -ST.lml) ST.lml = -ln; if (ln > ST.lmr) ST.lmr = ln; if (ln < -ST.lmlS) ST.lmlS = -ln; if (ln > ST.lmrS) ST.lmrS = ln; }
+  const c = val('coolant'); if (c != null && fresh('coolant', 60000) && (ST.hclt == null || c > ST.hclt)) ST.hclt = c;
+  if (Math.random() < .02) store.set('tigerdash.stats', JSON.stringify(ST));
+}
+const hms = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h} h ${m} min` : `${m} min`; };
+function setRd(k, v, unit, sub, state) {
+  text('v-' + k, v == null ? '--' : String(v)); if (unit != null) text('u-' + k, unit);
+  const sEl = $('s-' + k); if (sEl && sub != null) text('s-' + k, sub);
+  const r = $('r-' + k); if (r) { r.classList.toggle('hot', state === 'hot'); r.classList.toggle('cold', state === 'cold'); r.classList.toggle('go', state === 'go'); }
+}
+function drawPages() {
+  stats();
+  const name = pageName(); if (name === 'riding') return;
+  const imp = SET.imp, T = c => c == null ? null : Math.round(imp ? c * 9 / 5 + 32 : c), tU = imp ? '°F' : '°C', D = km => imp ? km * 0.621371 : km, dU = imp ? 'mi' : 'km', V = kmh => imp ? kmh * 0.621371 : kmh, vU = imp ? 'mph' : 'km/h';
+  const live = SET.src !== 'demo', F = (k, ms) => fresh(k, live ? ms : ms / 3) ? val(k) : null;
+  for (const e of document.querySelectorAll('.pclock')) e.textContent = $('clock').textContent;
+  if (name === 'suspension') {
+    for (const [k, p, t, st] of [['tpf', 'tpf', 'ttf', 'tsf'], ['tpr', 'tpr', 'ttr', 'tsr']]) {
+      const ps = F(p, 30000), tc = F(t, 30000), asleep = val(st) === 0x42;
+      setRd(k, ps == null ? null : imp ? ps.toFixed(1) : (ps * 0.0689476).toFixed(2), imp ? 'psi' : 'bar', asleep ? 'Sensor asleep until the wheel turns' : tc == null ? '' : `${T(tc)} ${tU}`);
+    }
+    const rh = F('rideH', 10000); setRd('rh', rh == null ? null : Math.round(rh), '', rh == null ? 'Read from the chassis computer' : 'Sensor counts: higher is a taller rear');
+    setRd('pre', fresh('preUp', 8000) && val('preUp') ? 'Up' : fresh('preDown', 8000) && val('preDown') ? 'Down' : (fresh('preUp', 20000) ? 'Still' : null), '', 'Rear preload motor', fresh('preUp', 8000) && (val('preUp') || val('preDown')) ? 'go' : '');
+    const ln = F('lean', 3000), tl = F('tilt', 5000), use = ln != null && Math.abs(ln) > 0.05 ? ln : tl;
+    setRd('lean', use == null ? null : Math.round(Math.abs(use)), use == null || Math.round(use) === 0 ? '°' : use < 0 ? '° L' : '° R', ln != null && Math.abs(ln) > 0.05 ? 'From the lean sensor' : 'Parked: tilt from the accelerometer');
+    setRd('lml', Math.round(ST.lmlS), '° L', 'Since the trip reset'); setRd('lmr', Math.round(ST.lmrS), '° R', 'Since the trip reset');
+    const dm = F('damp', 20000); setRd('damp2', dm, '', DAMP_NAME[dm] || (dm == null ? '' : 'Steps 1 to 9'));
+  } else if (name === 'engine') {
+    const c = F('coolant', 20000), a = F('intake', 30000), v = F('volt', 30000);
+    setRd('clt', T(c), tU, '', c != null && c >= 105 ? 'hot' : c != null && c < 50 ? 'cold' : '');
+    setRd('iat', T(a), tU, ''); setRd('bat', v == null ? null : v.toFixed(1), 'V', '', v != null && v < 12.2 ? 'hot' : '');
+    const e = k => F('e' + k, 8000);
+    setRd('tps', e('tps') == null ? null : Math.round(e('tps')), '%', '');
+    setRd('o2', e('o2') == null ? null : e('o2').toFixed(2), 'V', e('o2') == null ? '' : e('o2') > 0.45 ? 'Rich side' : 'Lean side');
+    setRd('load', e('load') == null ? null : Math.round(e('load')), '%', '');
+    setRd('map', e('map'), 'kPa', '');
+    setRd('tim', e('tim') == null ? null : e('tim').toFixed(1), '°', 'Before top dead centre');
+    setRd('stft', e('stft') == null ? null : (e('stft') > 0 ? '+' : '') + e('stft').toFixed(1), '%', '');
+    setRd('loop', e('loop'), '', '');
+    setRd('rpm2', val('rpm') == null ? null : (Math.round(val('rpm') / 10) * 10).toLocaleString('en-US'), 'rpm', '');
+    setRd('egv', fresh('eAt', 8000) ? 'Answering' : 'Waiting', '', fresh('eAt', 8000) ? `Read ${Math.round((performance.now() - sig.eAt.at) / 1000)} s ago` : 'Ignition on, kill switch on RUN', fresh('eAt', 8000) ? 'go' : '');
+  } else if (name === 'trip') {
+    const fb = F('fuelBars', 20000); setRd('fuel', fb == null ? null : fb, fb == null ? '' : 'of 7 bars', 'A number in litres is not found on the bus yet');
+    const r = F('range', 20000); setRd('rng', r == null ? null : Math.round(D(r)), dU, '');
+    setRd('ride', hms(ST.ride), '', ''); setRd('stop2', hms(ST.stop), '', '');
+    setRd('avg', ST.ride > 30 ? Math.round(V(ST.movDist / (ST.ride / 3600))) : null, vU, 'While moving');
+    setRd('top', Math.round(V(ST.top)), vU, 'Dash speed');
+    setRd('tlml', Math.round(ST.lml), '° L', ''); setRd('tlmr', Math.round(ST.lmr), '° R', '');
+    setRd('hclt', T(ST.hclt), tU, '');
+    setRd('fill', D(ST.fill).toFixed(1), dU, 'Reset it in settings when you fill up');
+    setRd('tripd', (imp ? trip * 0.621371 : trip).toFixed(1), dU, '');
+    setRd('tlen', new Date(ST.start).toLocaleDateString([], {month: 'short', day: 'numeric'}), '', new Date(ST.start).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}));
+  } else if (name === 'performance') {
+    const P = PERF, tg = perfTargets(), lab = imp ? ['0-60 mph', '0-100 mph', '60-100 mph', '0-30 mph'] : ['0-100 km/h', '0-160 km/h', '80-120 km/h', '0-50 km/h'];
+    tg.forEach(([k, kind], i) => {
+      if (i < 4) $('r-' + k).querySelector('span').textContent = lab[i]; else $('r-' + k).querySelector('span').textContent = i === 4 ? (imp ? '1/8 mile' : '201 m') : (imp ? '1/4 mile' : '402 m');
+      const r = P.res[k], b = P.best[k];
+      setRd(k, r ? r.s.toFixed(2) : null, 's', [r && r.trap != null ? `at ${Math.round(V(r.trap))} ${vU}` : '', r && r.rough ? 'rough: the readings had a gap' : '', b ? `best ${b.toFixed(2)} s` : ''].filter(Boolean).join(' · '));
+    });
+    text('perfState', P.state === 'run' ? `Timing: ${Math.round(V(P.last ? P.last.v : 0))} ${vU}, ${Math.round(imp ? P.dist * 3.28084 : P.dist)} ${imp ? 'ft' : 'm'}` : P.state === 'armed' ? 'Armed: timing starts as you pull away' : P.state === 'done' ? 'Run saved. Stop again for the next one' : 'Stop, then pull away. Only where it is safe and legal');
+    drawChart();
+  }
+}
+function drawChart() {
+  const cv = $('gChart'), w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
+  const dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext && cv.getContext('2d'); if (!g) return;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement), ink = css.getPropertyValue('--ink').trim() || '#fff', acc = css.getPropertyValue('--accent').trim() || '#f80', line = css.getPropertyValue('--line').trim() || '#333', dim = css.getPropertyValue('--dim').trim() || '#888';
+  const now = performance.now(), Y = v => h / 2 - v / 1.2 * (h / 2 - 4);
+  g.strokeStyle = line; g.lineWidth = 1; for (const v of [-1, -0.5, 0, 0.5, 1]) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); }
+  g.fillStyle = dim; g.font = '11px Barlow, system-ui'; for (const v of [-1, 0, 1]) g.fillText((v > 0 ? '+' : '') + v + ' g', 2, Y(v) - 2);
+  const X = t => w - (now - t) / 10000 * w;
+  for (const [key, color] of [['fx', ink], ['fy', acc]]) {
+    g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); let on = false;
+    for (const p of GBUF) { if (p[key] == null) { on = false; continue; } const x = X(p.t), y = Y(Math.max(-1.2, Math.min(1.2, p[key]))); if (on) g.lineTo(x, y); else g.moveTo(x, y); on = true; }
+    g.stroke();
+  }
+}
+setInterval(drawPages, 200);
+goPage(pageNow);
+
 // settings sheet
 const openSheet = () => { $('sheet').classList.add('show'); hint(); };
 const closeSheet = () => $('sheet').classList.remove('show');
-$('dash').addEventListener('click', openSheet);
+$('pages').addEventListener('click', () => { if (!swiped) openSheet(); swiped = false; });
 $('nav').addEventListener('click', openSheet);
 $('closeBtn').addEventListener('click', closeSheet);
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
@@ -658,7 +879,9 @@ $('unitSeg').addEventListener('click', e => { const v = e.target.dataset.v; if (
 $('splitSeg').addEventListener('click', e => { const v = e.target.dataset.v; if (v) { SET.split = v; store.set('tigerdash.split', v); applyLook(); } });
 $('redIn').addEventListener('change', e => { const n = +e.target.value; if (n >= 5000 && n <= 12000) { SET.red = n; store.set('tigerdash.red', n); } applyLook(); });
 $('shiftIn').addEventListener('change', e => { const n = +e.target.value; if (n >= 3000 && n <= 12000) { SET.shift = n; store.set('tigerdash.shift', n); } applyLook(); });
-$('tripBtn').addEventListener('click', () => { trip = 0; store.set('tigerdash.trip', '0'); });
+$('tripBtn').addEventListener('click', () => { trip = 0; store.set('tigerdash.trip', '0'); Object.assign(ST, {ride: 0, stop: 0, movDist: 0, top: 0, lml: 0, lmr: 0, lmlS: 0, lmrS: 0, hclt: null, start: Date.now()}); store.set('tigerdash.stats', JSON.stringify(ST)); });
+$('fillBtn').addEventListener('click', () => { ST.fill = 0; store.set('tigerdash.stats', JSON.stringify(ST)); });
+$('perfBtn').addEventListener('click', () => { PERF.best = {}; PERF.res = {}; try { localStorage.removeItem('tigerdash.perfBest'); } catch (e) {} });
 $('connectBtn').addEventListener('click', async () => {
   if (SET.src !== 'vgate') return;
   if (source) source.stop();
@@ -681,7 +904,7 @@ if (store.get('tigerdash.hinted', '')) $('hint').style.display = 'none'; else hi
 applyLook();
 if (EMBED) { const b = $('srcSeg').querySelector('[data-v="vgate"]'); b.dataset.v = 'page'; b.textContent = 'Live from the page'; }
 useSource(EMBED ? (store.get('tigerdash.embedSrc', 'page') === 'demo' ? 'demo' : 'page') : SET.src === 'vgate' ? 'vgate' : 'demo');
-window.__dash = {decode, sig, put, Elm, VgateSource, DemoSource, useSource, SET,
+window.__dash = {decode, sig, put, Elm, VgateSource, DemoSource, useSource, SET, goPage, pageName, PERF, ST, perfSample,
   // the page calls these: feed() for each bus message, put() for battery, coolant and intake air
   feed(id, d) { if (SET.src !== 'page') return; decode(id, d); if (!pageHeard++) setStatus('Live', 'live', 'Live from the Tiger CAN page.'); },
   put(k, v) { if (SET.src === 'page') put(k, v); }};
