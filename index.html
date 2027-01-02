@@ -29,7 +29,7 @@ button:disabled{opacity:.45}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--chg);outline-offset:2px}
 input,select{min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);width:100%}
 main{padding:14px 14px calc(env(safe-area-inset-bottom) + 90px);max-width:760px;margin:0 auto}
-#dashWrap{position:relative}#dashFrame{display:block;width:100%;aspect-ratio:16/9;min-height:220px;border:0;border-radius:10px;background:#05070a}#dashX{display:none}#dashWrap.full{position:fixed;inset:0;z-index:900;background:#05070a}#dashWrap.full #dashFrame{width:100vw;height:100vh;aspect-ratio:auto;border-radius:0}#dashWrap.full #dashX{display:block;position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:calc(env(safe-area-inset-right) + 6px);z-index:901;width:44px;height:44px;border-radius:22px;padding:0;font-size:26px;opacity:.6}
+#dashWrap{position:relative}#dashFrame{display:block;width:100%;height:calc(100vh - 190px);height:calc(100dvh - 190px);min-height:220px;border:0;border-radius:10px;background:#05070a}#dashX{display:none}#dashWrap.full{position:fixed;inset:0;z-index:900;background:#05070a}#dashWrap.full #dashFrame{width:100vw;height:100vh;aspect-ratio:auto;border-radius:0}#dashWrap.full #dashX{display:block;position:fixed;top:calc(env(safe-area-inset-top) + 6px);right:calc(env(safe-area-inset-right) + 6px);z-index:901;width:44px;height:44px;border-radius:22px;padding:0;font-size:26px;opacity:.6}
 section.tab{display:none}section.tab.show{display:block}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
 .card h2{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:600}
@@ -93,62 +93,8 @@ button.big{min-height:64px;font-size:18px;width:100%}
 <section class="tab show" id="tab-dash">
   <div class="card" style="padding:8px">
     <div id="dashWrap"><iframe id="dashFrame" src="dash.html" title="Tiger dash"></iframe><button id="dashX" aria-label="Close full screen">×</button></div>
-    <div class="row" style="margin-top:8px"><button id="dashFull">Full screen</button></div>
-    <details style="margin-top:8px"><summary>Plain numbers</summary>
-    <div class="dash">
-      <div class="gear"><b id="gear">–</b><span>gear</span></div>
-      <div>
-        <div class="big"><span id="rpm">–</span> <span class="unit">rpm</span></div>
-        <div class="rpmbar"><i id="rpmbar"></i></div>
-        <div class="big"><span id="spd">–</span> <span class="unit" id="spdU">mph</span></div>
-        <div class="note"><span id="kmh">–</span> <span id="spd2U">km/h</span> · battery <span id="volt">–</span></div>
-        <div class="big" style="font-size:1.3em">Damping <span id="damp">–</span></div>
-      </div>
-    </div>
-    <div class="lamps">
-      <span class="lamp" id="l-neutral">Neutral</span>
-      <span class="lamp" id="l-stand">Side stand</span>
-      <span class="lamp" id="l-fuel">Fuel</span>
-      <span class="lamp" id="l-engine">Engine</span>
-      <span class="lamp" id="l-kill">Kill switch STOP</span>
-    </div>
-    <p class="note">Gear, RPM and speed come from messages 518 and 540, decoded the way Tiger 800 and 900 owners found them. Check them against your own dash before you trust them on the Tiger 1200.</p>
-    </details>
-  </div>
-  <div class="card">
-    <h2>What to watch</h2>
-    <div class="row">
-      <select id="mode" aria-label="What to watch">
-        <option value="dash">Dash messages (what the dash shows)</option>
-        <option value="one">One message ID</option>
-        <option value="discover">Discover all IDs on the bus</option>
-        <option value="sweep">Cycle through every ID found</option>
-      </select>
-    </div>
-    <div class="row" id="oneRow" style="margin-top:8px;display:none">
-      <input id="oneId" inputmode="text" autocapitalize="characters" placeholder="ID in hex, like 540" maxlength="3">
-    </div>
-    <div class="row" style="margin-top:8px">
-      <button class="pri" id="startBtn" disabled>Start watching</button>
-      <button id="stopBtn" disabled>Stop</button>
-    </div>
-    <p class="note" id="modeNote">The scanner can only pass on part of the bike's traffic, so it watches a few IDs at a time and switches between them.</p>
-  </div>
-  <div class="card">
-    <h2>Standard engine values</h2>
-    <div class="obd" id="obd">
-      <div><b id="o-rpm">–</b><span>RPM</span></div>
-      <div><b id="o-spd">–</b><span>Speed <i class="uS">km/h</i></span></div>
-      <div><b id="o-clt">–</b><span>Coolant <i class="uT">°C</i></span></div>
-      <div><b id="o-tps">–</b><span>Throttle valve %</span></div>
-      <div><b id="o-grip">–</b><span>Twist grip %</span></div>
-      <div><b id="o-tpsr">–</b><span>Valve, idle to full %</span></div>
-      <div><b id="o-iat">–</b><span>Intake air <i class="uT">°C</i></span></div>
-      <div><b id="o-ecuv">–</b><span>ECU volts</span></div>
-    </div>
-    <div class="row" style="margin-top:10px"><button id="obdBtn" disabled>Ask the engine computer</button></div>
-    <p class="note" id="obdNote"></p>
-    <p class="note">This sends the same standard questions that Car Scanner asks. A dash means the Tiger didn't answer that one.</p>
+    <div class="row" style="margin-top:8px"><button id="dashFull">Full screen</button><button id="dashWatchBtn" disabled>Stop watching</button></div>
+    <div hidden aria-hidden="true"><span id="gear"></span><span id="rpm"></span><i id="rpmbar"></i><span id="spd"></span><span id="spdU"></span><span id="kmh"></span><span id="spd2U"></span><span id="volt"></span><span id="damp"></span></div>
   </div>
 </section>
 
@@ -204,6 +150,22 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <p class="note">Reads the engine computer's VIN, tune and software details, the way TigerTool does. It only asks questions. For fault codes, use the Fault codes card. Ignition on; the engine can be off.</p>
     <div class="row" style="margin-top:10px"><button class="pri" id="diagBtn" disabled>Read engine details</button><button class="shareLog">Share log</button></div>
     <div id="diagOut" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+    <h2>Standard engine values</h2>
+    <div class="obd" id="obd">
+      <div><b id="o-rpm">–</b><span>RPM</span></div>
+      <div><b id="o-spd">–</b><span>Speed <i class="uS">km/h</i></span></div>
+      <div><b id="o-clt">–</b><span>Coolant <i class="uT">°C</i></span></div>
+      <div><b id="o-tps">–</b><span>Throttle valve %</span></div>
+      <div><b id="o-grip">–</b><span>Twist grip %</span></div>
+      <div><b id="o-tpsr">–</b><span>Valve, idle to full %</span></div>
+      <div><b id="o-iat">–</b><span>Intake air <i class="uT">°C</i></span></div>
+      <div><b id="o-ecuv">–</b><span>ECU volts</span></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button id="obdBtn" disabled>Ask the engine computer</button></div>
+    <p class="note" id="obdNote"></p>
+    <p class="note">This sends the same standard questions that Car Scanner asks. A dash means the Tiger didn't answer that one.</p>
   </div>
   <div class="card">
     <h2>More checks, one at a time</h2>
@@ -317,6 +279,25 @@ button.big{min-height:64px;font-size:18px;width:100%}
   <div class="card">
     <h2>Messages: <span id="idCount">0</span> IDs seen</h2>
     <table><thead><tr><th>ID</th><th>Data</th><th class="num">Count</th><th class="num rate">Per s</th></tr></thead><tbody id="rows"><tr><td colspan="4" class="note">Nothing yet. Connect, then start watching.</td></tr></tbody></table>
+  </div>
+  <div class="card">
+    <h2>What to watch</h2>
+    <div class="row">
+      <select id="mode" aria-label="What to watch">
+        <option value="dash">Dash messages (what the dash shows)</option>
+        <option value="one">One message ID</option>
+        <option value="discover">Discover all IDs on the bus</option>
+        <option value="sweep">Cycle through every ID found</option>
+      </select>
+    </div>
+    <div class="row" id="oneRow" style="margin-top:8px;display:none">
+      <input id="oneId" inputmode="text" autocapitalize="characters" placeholder="ID in hex, like 540" maxlength="3">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="pri" id="startBtn" disabled>Start watching</button>
+      <button id="stopBtn" disabled>Stop</button>
+    </div>
+    <p class="note" id="modeNote">The scanner can only pass on part of the bike's traffic, so it watches a few IDs at a time and switches between them.</p>
   </div>
   <div class="card">
     <h2>Units</h2>
@@ -1371,7 +1352,6 @@ function render() {
     if (v.gear != null) $('gear').textContent = v.gear === 0 ? 'N' : v.gear;
     if (v.rpm != null) { $('rpm').textContent = Math.round(v.rpm).toLocaleString(); $('rpmbar').style.width = Math.min(100, v.rpm / 100) + '%'; }
     if (v.kmh != null) { $('spd').textContent = Math.round(uSpeed(v.kmh)); $('kmh').textContent = Math.round(UNITS.imp ? v.kmh : v.kmh * 0.621371); }
-    for (const [k, cls] of [['neutral', ''], ['stand', 'amb'], ['fuel', 'amb'], ['engine', 'red'], ['kill', 'red']]) if (v[k] != null) $('l-' + k).className = 'lamp' + (v[k] ? ' lit ' + cls : '');
     const now = performance.now(), only = $('onlyChanged').checked;
     let list = [...S.ids.values()].sort((a, b) => a.id - b.id);
     if (only && S.base) list = list.filter(e => { const b = S.base.get(e.id); return !b || e.data.some((x, i) => x !== b[i]); });
@@ -1762,6 +1742,10 @@ $('dropGatt').onclick = () => { if (S.tr instanceof DemoTransport) { logLine('# 
 $('startBtn').onclick = () => watch();
 $('dashFull').onclick = () => { $('dashWrap').classList.add('full'); try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
 $('dashX').onclick = () => $('dashWrap').classList.remove('full');
+// Stop or start the dash watching, for when the adapter should be quiet
+$('dashWatchBtn').onclick = async () => { if (!S.elm) return; if (S.watchMode) await stopAll(); else { $('mode').value = 'dash'; watch('dash'); } dashWatchLabel(); };
+function dashWatchLabel() { const b = $('dashWatchBtn'); b.disabled = !S.elm || !!S.recovering; b.textContent = S.watchMode ? 'Stop watching' : 'Start watching'; }
+setInterval(dashWatchLabel, 700);
 $('gRide').onclick = () => guided('riding');
 $('gPark').onclick = () => guided('stopped');
 // the Test one thing list is filled by fillTestLists()
