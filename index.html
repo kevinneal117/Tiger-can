@@ -516,6 +516,7 @@ const ADDR_LIST = [
     ['D6 01 01', 'Warning lamp and number of codes', 'On the Diag tab'],
     ['D6 03', 'Stored fault codes', 'On the Diag tab'],
     ['D6 07', 'Pending fault codes', 'On the Diag tab'],
+    ['D6 04', 'Clear engine codes', 'On the Fault codes card, behind a confirm step. Not tried on the bike yet'],
     ['D6 09 02', 'VIN', ''],
     ['D6 09 04', 'Calibration ID', ''],
     ['D6 09 0A', 'Engine computer name', ''],
@@ -548,6 +549,8 @@ const ADDR_LIST = [
     ['C7 E403 bytes 7-8', 'Preload motor current, likely (second value)', 'Jumps while the motor runs either way'],
     ['C7 E403 byte 0 = 01', 'Preload motor run finished, likely', ''],
     ['C7 E3FF bytes 6-7', 'Supply voltage', 'Millivolts. Bytes 10-11, and E300 bytes 6-7 and 10-11, follow it'],
+    ['C7 19 02 08', 'Stored fault codes with their status', 'On the Fault codes card. Status byte: bit 01 active now, bit 08 stored'],
+    ['C7 14 FF FF FF', 'Clear chassis codes', 'Works on this bike in the normal session (Jan 2: reply 54, all six codes gone). Behind a confirm step'],
     ['C7 0214', 'Front tyre sensor ID, likely', ''],
     ['C7 0215', 'Rear tyre sensor ID, likely', ''],
     ['C7 02xx', 'Other settings', 'One-byte flags, not decoded'],
@@ -558,6 +561,7 @@ const ADDR_LIST = [
   ['ABS (K-line, address 43)', [
     ['43 13 40 FF', 'Number of stored fault codes', 'Read only'],
     ['43 13 40 00', 'List of stored fault codes', 'Jan 1: one code, C1682 (lost contact with the engine computer)'],
+    ['43 14 00 00', 'Clear ABS codes', 'Works on this bike (Jan 2: reply 54 00 00). C1682 came straight back because the engine computer was off. Behind a confirm step'],
   ]],
   ['Can\'t read without an unlock code', [
     ['18DAC1F1', 'Dash service data and service reset', 'Silent until unlocked. The unlock formula is inside TigerTool, not in its docs'],
@@ -1963,7 +1967,7 @@ async function codesRead(elm, lead) {
     const list = r => { const out = []; if (r && r.data) for (let i = 1; i + 1 < r.data.length; i += 2) if (r.data[i] || r.data[i + 1]) out.push(obdCode(r.data[i], r.data[i + 1])); return out; };
     const mil = await ask([0x01, 0x01]), st = await ask([0x03]), pd = await ask([0x07]);
     logLine(`# CODES engine: lamp ${mil && mil.data ? hex(mil.data[1]) : '?'}; stored ${st && st.data ? st.data.map(x => hex(x)).join(' ') : 'no answer'}; pending ${pd && pd.data ? pd.data.map(x => hex(x)).join(' ') : 'no answer'}`);
-    if (!st || !st.data) add('Engine', '', 'No answer. Check the ignition is on and the kill switch is on RUN');
+    if (!st || !st.data) { add('Engine', '', 'Engine computer not answering. Put the kill switch on RUN and read again'); has.engSilent = true; }
     else {
       const s1 = list(st), p1 = list(pd).filter(c => !s1.includes(c)), lamp = !!(mil && mil.data && mil.data.length >= 2 && (mil.data[1] & 0x80));
       if (mil && mil.data && mil.data.length >= 2) add('Engine', 'Lamp', lamp ? 'Warning lamp on' : 'Warning lamp off');
@@ -1994,7 +1998,7 @@ async function codesRead(elm, lead) {
   else {
     const codes = []; if (li[0] === 0x53) for (let i = 1; i + 1 < li.length; i += 2) if (li[i] || li[i + 1]) codes.push(obdCode(li[i], li[i + 1]));
     const count = b[0] === 0x53 ? b[1] : null;
-    if (codes.length) codes.forEach(c => add('ABS', c, dtcMeaning('abs', c), 'Stored'));
+    if (codes.length) codes.forEach(c => add('ABS', c, dtcMeaning('abs', c) + (c === 'C1682' && has.engSilent ? '. The engine computer is off right now, so this comes back until the kill switch is on RUN' : ''), 'Stored'));
     else add('ABS', count === 0 ? 'None' : '', count === 0 ? 'No stored codes' : count != null ? `${count} stored, but the list didn't come back` : 'Answered in a form not decoded yet');
     has.abs = codes.length > 0 || !!count;
   }
