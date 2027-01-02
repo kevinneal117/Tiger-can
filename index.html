@@ -364,7 +364,7 @@ const KNOWN = {
   0x504: {name: 'Tyre pressures and temperatures', decode: d => d.length >= 6 ? {fp: d[0], ft: d[1], rp: d[2], rt: d[3], fs: d[4], rs: d[5]} : null},
   0x555: {name: 'High beam lamp', decode: d => d.length >= 1 ? {high: !!(d[0] & 1)} : null},
   // left switch cube: two bits per control, 01 = let go, 10 = pressed
-  0x567: {name: 'Left switch cube', decode: d => d.length >= 4 ? {press: ((d[0] >> 2) & 3) === 2, left: (d[1] & 3) === 2, right: ((d[1] >> 2) & 3) === 2, home: ((d[1] >> 6) & 3) === 2, up: (d[2] & 3) === 2, highSw: ((d[2] >> 4) & 3) === 2, down: ((d[2] >> 6) & 3) === 2, mode: ((d[3] >> 4) & 3) === 2} : null},
+  0x567: {name: 'Left switch cube', decode: d => d.length >= 4 ? {horn: (d[0] & 3) === 2, fogBtn: ((d[0] >> 6) & 3) === 2, press: ((d[0] >> 2) & 3) === 2, left: (d[1] & 3) === 2, right: ((d[1] >> 2) & 3) === 2, home: ((d[1] >> 6) & 3) === 2, up: (d[2] & 3) === 2, highSw: ((d[2] >> 4) & 3) === 2, down: ((d[2] >> 6) & 3) === 2, mode: ((d[3] >> 4) & 3) === 2} : null},
   0x591: {name: 'Immobiliser (engine computer side)', decode: () => null},
   0x603: {name: 'Immobiliser (key reader side)', decode: () => null},
   0x602: {name: 'Immobiliser diagnostic reply', decode: () => null},
@@ -373,8 +373,10 @@ const KNOWN = {
 // The address list on the More tab: [address, what it is, note]. One row per value or bit; a second copy goes in the note.
 const ADDR_LIST = [
   ['Bike bus: switches and controls', [
+    ['567 byte 0, bits 0-1', 'Horn button pressed', 'Both taps in the Jan 2 horn test. C7 E021 is the horn sounding'],
     ['567 byte 0, bits 2-3', 'Joystick pressed in', 'Every 567 field reads 10 while pressed, 01 when let go'],
     ['567 byte 0, bits 4-5', 'Left indicator switch pushed', 'For under a second as the indicator goes on'],
+    ['567 byte 0, bits 6-7', 'Fog light button pressed', 'Both presses in the Jan 2 fog test. 501 byte 1 bit 10 is the fog lights on'],
     ['567 byte 1, bits 0-1', 'Joystick left', ''],
     ['567 byte 1, bits 2-3', 'Joystick right', ''],
     ['567 byte 1, bits 6-7', 'Home button', ''],
@@ -536,9 +538,7 @@ const ADDR_LIST = [
     ['?', 'Rider mode by name', 'Only its damping number differs from Road. The single C7 02xx settings are still unread'],
     ['?', 'Cruise Set button press', 'Not on the bus, likely wired to the engine computer. Its effect shows in 530 byte 6'],
     ['?', 'Cruise Reset button press', 'The same'],
-    ['?', 'Horn switch', 'A published lead says 567 byte 0, bits 0-1, not tested yet. The manual also lists it as a chassis on/off item'],
     ['?', 'Cooling fan', 'The manual lists it as a chassis on/off item. Number not matched yet'],
-    ['?', 'Fog light button press', 'A published lead says 567 byte 0, bits 6-7, not tested yet. Only the lamp shows so far (501 byte 1)'],
     ['?', 'Preload full calibration sweep', 'Up and down are known (C7 E006 / E007)'],
     ['?', 'Odometer', ''],
     ['?', 'Oil temperature', ''],
@@ -608,7 +608,7 @@ function describe(id, data) {
   if (id === 0x210) return `brake pressure front ${v.front}, rear ${v.rear}`;
   if (id === 0x504) return v.fs === 0x42 && v.rs === 0x42 ? 'tyre sensors asleep' : `tyres: front ${(v.fp * 0.2).toFixed(1)} psi, rear ${(v.rp * 0.2).toFixed(1)} psi (likely scale); temperatures ${v.ft - 50} / ${v.rt - 50} °C`;
   if (id === 0x555) return v.high ? 'high beam on' : 'high beam off';
-  if (id === 0x567) return Object.entries({press: 'joystick pressed', left: 'joystick left', right: 'joystick right', home: 'home button', up: 'joystick up', down: 'joystick down', highSw: 'high beam switch held', mode: 'mode button'}).filter(([k]) => v[k]).map(([, t]) => t).join(', ') || 'nothing pressed';
+  if (id === 0x567) return Object.entries({horn: 'horn button', fogBtn: 'fog light button', press: 'joystick pressed', left: 'joystick left', right: 'joystick right', home: 'home button', up: 'joystick up', down: 'joystick down', highSw: 'high beam switch held', mode: 'mode button'}).filter(([k]) => v[k]).map(([, t]) => t).join(', ') || 'nothing pressed';
   return k.name;
 }
 
@@ -1965,8 +1965,8 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['joyin', 'Joystick press', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 1, 'e4', 'Stay on the main dash screen and keep still'],
   ['damping', 'Damping', '', '', 0, 1, 'bus', '', [], 'Damping mode'],
   ['cancel', 'Indicator cancel', '', '', 0, 1, 'bus', '', [], 'Indicator cancel'],
-  ['hornbtn', 'Horn button (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Horn button'],
-  ['fogbtn', 'Fog light button (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Fog light button'],
+  ['hornbtn', 'Horn button (kill switch on RUN)', '', '', 0, 1, 'bus', '', [], 'Horn button'],
+  ['fogbtn', 'Fog light button (kill switch on RUN)', '', '', 0, 1, 'bus', '', [], 'Fog light button'],
   ['cancelc7', 'Indicator cancel, chassis computer', 'Press the indicator cancel button once', 'Leave it', 8, 1, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
   ['seat', 'Heated seat levels', '', '', 0, 1, 'bus', '', [], 'Heated seat levels'],
   ['seatc7', 'Heated seat, chassis computer', 'Press the heated seat button once', 'Turn the seat heat off', 12, 1, 'wide', 'Check the seat heat is off, then keep still', []],
