@@ -207,7 +207,7 @@ button.big{min-height:64px;font-size:18px;width:100%}
   </div>
   <div class="card">
     <h2>Fault codes</h2>
-    <p class="note">Reads the stored fault codes from the engine computer, the chassis computer and the ABS, with what each one means. It only reads: nothing is cleared. Ignition on, kill switch on RUN; the engine can be off. The ABS part can take 15 seconds.</p>
+    <p class="note">Reads the stored fault codes from the engine computer, the chassis computer and the ABS, with what each one means and whether it is active now. Reading only asks. After a read, a computer that has codes gets its own Clear button, and nothing is cleared until you confirm it. Ignition on, kill switch on RUN, engine off. The ABS part can take 15 seconds.</p>
     <div class="row" style="margin-top:10px"><button class="pri" id="codesBtn" disabled>Read fault codes</button><button class="shareLog">Share log</button></div>
     <div id="codesOut" style="margin-top:10px"></div>
     <div id="engClearBox" style="display:none;margin-top:10px">
@@ -216,6 +216,22 @@ button.big{min-height:64px;font-size:18px;width:100%}
         <p><b>Clear the engine computer's fault codes?</b></p>
         <p class="note">This clears the engine's stored and pending codes and their freeze-frame data, turns the engine warning lamp off, and resets the emissions readiness checks, which then take a few rides to finish again. If the fault is still there, its code comes back. The chassis computer's and the ABS codes are not touched. Engine off, ignition on.</p>
         <div class="row" style="margin-top:8px"><button class="pri" id="engClearYes">Yes, clear the engine codes</button><button id="engClearNo">Cancel</button></div>
+      </div>
+    </div>
+    <div id="chasClearBox" style="display:none;margin-top:10px">
+      <div class="row"><button id="chasClearBtn">Clear chassis codes…</button></div>
+      <div id="chasClearAsk" style="display:none;margin-top:8px;border:2px solid var(--warn,#ff9f0a);border-radius:10px;padding:10px">
+        <p><b>Clear the chassis computer's fault codes?</b></p>
+        <p class="note">This clears every stored code in the chassis computer (lights, suspension, motion sensor, tyre sensors, keyless). Any fault that is still there comes back, some straight away and some on the next ride. The engine and ABS codes are not touched. Engine off, ignition on, kill switch on RUN.</p>
+        <div class="row" style="margin-top:8px"><button class="pri" id="chasClearYes">Yes, clear the chassis codes</button><button id="chasClearNo">Cancel</button></div>
+      </div>
+    </div>
+    <div id="absClearBox" style="display:none;margin-top:10px">
+      <div class="row"><button id="absClearBtn">Clear ABS codes…</button></div>
+      <div id="absClearAsk" style="display:none;margin-top:8px;border:2px solid var(--warn,#ff9f0a);border-radius:10px;padding:10px">
+        <p><b>Clear the ABS unit's fault codes?</b></p>
+        <p class="note">This clears the ABS unit's stored codes. If the fault is still there, its code comes back, and the ABS warning lamp stays on until the bike has moved. The engine and chassis codes are not touched. Engine off, ignition on.</p>
+        <div class="row" style="margin-top:8px"><button class="pri" id="absClearYes">Yes, clear the ABS codes</button><button id="absClearNo">Cancel</button></div>
       </div>
     </div>
   </div>
@@ -818,7 +834,7 @@ class Elm {
   // Kevin picked it on 2 Jan 2027. It only runs from the Fault codes card's confirm step, which sets this.clearOk.
   // Nothing here clears the chassis computer or the ABS.
   async clearEngineCodes() {
-    if (!this.clearOk || !this.inDiag) throw new Error('Clearing engine codes needs the confirm step first');
+    if (this.clearOk !== 'eng' || !this.inDiag) throw new Error('Clearing engine codes needs the confirm step first');
     this.clearOk = false;
     await this.cmd('ATSHDB33F1');
     try {
@@ -826,6 +842,38 @@ class Elm {
       const mine = lines.filter(l => l.replace(/\s/g, '').toUpperCase().startsWith('18DAF1' + hex(this.ecu ?? 0xD6)));
       return {r: udsReply(mine, 0x04), raw: lines.join(' | ') || '(no reply)'};
     } finally { await this.cmd('ATSHDA' + hex(this.ecu ?? 0xD6) + 'F1'); }
+  }
+  // Open the chassis computer (C7) the way TigerTool does: 29-bit, length byte by hand, flow control set
+  async c7Open() {
+    await this.clearFilters();
+    for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1']) await this.cmd(c);
+    await this.scanTarget('C7');
+  }
+  // Clear the chassis computer's codes: standard UDS 14 FF FF FF, normal session only (no session change, no unlock).
+  // Only from the Fault codes card's chassis confirm step.
+  async clearChassisCodes() {
+    if (this.clearOk !== 'chas') throw new Error('Clearing chassis codes needs the confirm step first');
+    this.clearOk = false;
+    await this.cmd('ATSTFF'); // the longest wait the scanner allows: a clear can take the computer a moment. Sent once, never repeated
+    let lines = []; try { lines = await this.cmd('0414FFFFFF', 8000); } catch (e) { return {raw: errText(e)}; } finally { try { await this.cmd('ATST19'); } catch (e) {} }
+    const mine = lines.filter(l => l.replace(/\s/g, '').toUpperCase().startsWith('18DAF1C7'));
+    const r = udsReply(mine, 0x14);
+    if (r && r.pending) return {ok: false, pending: true, raw: lines.join(' | ')};
+    return {ok: !!(r && r.data), neg: r ? r.neg : null, raw: lines.join(' | ') || '(no reply)'};
+  }
+  // Clear the ABS unit's codes over the K-line: 14 00 00, as TigerTool's instructions give it. Only from the ABS confirm step.
+  async clearAbsCodes() {
+    if (this.clearOk !== 'abs') throw new Error('Clearing ABS codes needs the confirm step first');
+    this.clearOk = false;
+    const trace = [];
+    try {
+      await this.clearFilters();
+      for (const c of ['ATH0', 'ATSP3', 'ATSH686AF1', 'ATIIA43', 'ATST7F']) { const l = await this.cmd(c); trace.push(c + ': ' + (l.join(' ') || 'OK')); }
+      let lines = []; try { lines = await this.cmd('140000', 15000); } catch (e) { lines = [errText(e)]; }
+      trace.push('140000: ' + (lines.join(' | ') || '(no reply)'));
+      const bytes = lines.filter(l => /^([0-9A-F]{2} ?)+$/i.test(l.trim())).flatMap(l => l.trim().split(/\s+/).map(x => parseInt(x, 16)));
+      return {ok: bytes[0] === 0x54, neg: bytes[0] === 0x7F ? bytes[2] : null, raw: lines.join(' | ')};
+    } finally { this.absTrace = trace; for (const c of ['ATIIA33', 'ATST32', 'ATSP6', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC0']) { try { await this.cmd(c); } catch (e) {} } }
   }
   // Throttle balance, the way TigerTool asks it: 29-bit, the scanner's auto-formatting off, so the length byte is
   // written by hand ("03 22 01 03"). Read items only: 0133 status, then 0103 / 0117 / 0131 for cylinders 1, 2 and 3.
@@ -1119,9 +1167,11 @@ class DemoTransport {
       if (v == null) return this.out(/^(01|02)/.test(did) && parseInt(did.slice(2), 16) % 3 === 0 ? 'NO DATA\r\r>' : `18 DA F1 D6 03 7F 22 31\r\r>`);
       return this.out(`18 DA F1 D6 05 62 ${did.slice(0, 2)} ${did.slice(2)} ${hex(v >> 8)} ${hex(v & 255)}\r\r>`);
     }
-    if (this.sp === '3' && c === '1340FF') return setTimeout(() => this.out('53 01\r\r>'), 400);
-    if (this.sp === '3' && c === '134000') return setTimeout(() => this.out('53 56 82\r\r>'), 400);
-    if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && (c === '03190108' || c === '03190208')) return this.out(c === '03190108' ? '18 DA F1 C7 06 59 01 FF 00 00 02\r\r>' : '18 DA F1 C7 10 0B 59 02 FF 50 86 00\r18 DA F1 C7 21 08 50 60 00 69\r\r>'); // pretend: C1086 stored, C1060 active now
+    if (this.sp === '3' && c === '1340FF') return setTimeout(() => this.out(this.absCleared ? '53 00\r\r>' : '53 01\r\r>'), 400);
+    if (this.sp === '3' && c === '134000') return setTimeout(() => this.out(this.absCleared ? '53\r\r>' : '53 56 82\r\r>'), 400);
+    if (this.sp === '3' && c === '140000') { this.absCleared = true; return setTimeout(() => this.out('54 00 00\r\r>'), 400); } // pretend ABS clear
+    if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && c === '0414FFFFFF') { this.chasCleared = true; return this.out('18 DA F1 C7 01 54\r\r>'); } // pretend chassis clear: C1060 stays, it is still active
+    if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && (c === '03190108' || c === '03190208')) return this.out(c === '03190108' ? `18 DA F1 C7 06 59 01 FF 00 00 ${this.chasCleared ? '01' : '02'}\r\r>` : this.chasCleared ? '18 DA F1 C7 07 59 02 FF 50 60 00 69\r\r>' : '18 DA F1 C7 10 0B 59 02 FF 50 86 00\r18 DA F1 C7 21 08 50 60 00 69\r\r>'); // pretend: C1086 stored, C1060 active now
     if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && /^0322[0-9A-F]{4}$/.test(c)) {
       const did = c.slice(4);
       if (this.cra != null || this.cm) return this.out('NO DATA\r\r>');
@@ -1895,14 +1945,17 @@ $('absBtn').onclick = () => moreRun('ABS fault codes', async elm => {
   if (d) rows.unshift(['Stored ABS codes', d.n === 0 ? 'None' : d.codes.join(', ') || d.n + ' (list not readable)']);
   moreShow('ABS fault codes', rows, d ? (d.n ? 'Shown in the standard letter-and-number form; your ABS manual may list them differently. Nothing was cleared.' : 'Nothing was cleared.') : 'The ABS answered in a form I haven\'t decoded yet. Save the log and send it to me.');
 });
-// ---- Fault codes: engine (OBD 01 01, 03, 07), chassis computer (UDS 19 01 08 / 19 02 08 at C7), ABS (K-line 13 40 FF / 13 40 00). Read only ----
+// ---- Fault codes: engine (OBD 01 01, 03, 07), chassis computer (UDS 19 01 08 / 19 02 08 at C7), ABS (K-line 13 40 FF / 13 40 00) ----
+// Reading only asks. Clearing (Kevin picked all three, 2 Jan 2027) runs only from each computer's own confirm step.
 function codesShow(rows, note) {
   $('codesOut').innerHTML = (rows.length ? '<table><thead><tr><th>Computer</th><th>Code</th><th>Status</th><th>What it means</th></tr></thead><tbody>' + rows.map(([w, c, m, st]) => `<tr><td>${esc(w)}</td><td><b>${esc(c)}</b></td><td>${esc(st || '')}</td><td>${esc(m)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
 }
-$('codesBtn').onclick = () => moreRun('Fault codes', async elm => {
-  const rows = [], add = (w, c, m, st) => { rows.push([w, c, m, st]); codesShow(rows, 'Reading…'); };
-  $('engClearBox').style.display = 'none'; $('engClearAsk').style.display = 'none';
-  codesShow([], 'Asking the engine computer…');
+const CLEAR_KINDS = ['eng', 'chas', 'abs'];
+function clearHide() { for (const k of CLEAR_KINDS) { $(k + 'ClearBox').style.display = 'none'; $(k + 'ClearAsk').style.display = 'none'; } }
+async function codesRead(elm, lead) {
+  const rows = [], add = (w, c, m, st) => { rows.push([w, c, m, st]); codesShow(rows, 'Reading…'); }, has = {eng: false, chas: false, abs: false};
+  clearHide();
+  codesShow([], (lead ? lead + ' ' : '') + 'Asking the engine computer…');
   // engine computer
   try {
     await elm.diagOpen();
@@ -1912,25 +1965,23 @@ $('codesBtn').onclick = () => moreRun('Fault codes', async elm => {
     logLine(`# CODES engine: lamp ${mil && mil.data ? hex(mil.data[1]) : '?'}; stored ${st && st.data ? st.data.map(x => hex(x)).join(' ') : 'no answer'}; pending ${pd && pd.data ? pd.data.map(x => hex(x)).join(' ') : 'no answer'}`);
     if (!st || !st.data) add('Engine', '', 'No answer. Check the ignition is on and the kill switch is on RUN');
     else {
-      const s1 = list(st), p1 = list(pd).filter(c => !s1.includes(c));
-      if (mil && mil.data && mil.data.length >= 2) add('Engine', 'Lamp', (mil.data[1] & 0x80) ? 'Warning lamp on' : 'Warning lamp off');
+      const s1 = list(st), p1 = list(pd).filter(c => !s1.includes(c)), lamp = !!(mil && mil.data && mil.data.length >= 2 && (mil.data[1] & 0x80));
+      if (mil && mil.data && mil.data.length >= 2) add('Engine', 'Lamp', lamp ? 'Warning lamp on' : 'Warning lamp off');
       s1.forEach(c => add('Engine', c, dtcMeaning('engine', c), 'Stored'));
       p1.forEach(c => add('Engine', c, dtcMeaning('engine', c), 'Pending, not confirmed yet'));
       if (!s1.length && !p1.length) add('Engine', 'None', 'No stored or pending codes'); // no answer to pending (07) counts as none
-      S.engCodes = s1.length + p1.length; S.engLamp = !!(mil && mil.data && (mil.data[1] & 0x80));
+      has.eng = !!(s1.length || p1.length || lamp);
     }
   } finally { try { await elm.diagClose(); } catch (e) {} }
   // chassis computer
   codesShow(rows, 'Asking the chassis computer…');
   try {
-    await elm.clearFilters();
-    for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1']) await elm.cmd(c);
-    await elm.scanTarget('C7');
+    await elm.c7Open();
     const n = await elm.rawAsk('03190108'), l = await elm.rawAsk('03190208');
     logLine(`# CODES chassis: count ${n.raw}; list ${l.raw}`);
     const codes = [];
     if (l.data) for (let i = 2; i + 3 < l.data.length; i += 4) codes.push([dtcText(l.data[i], l.data[i + 1], l.data[i + 2]), l.data[i + 3]]);
-    if (l.data) { codes.forEach(([c, stb]) => add('Chassis', c.slice(0, 5), dtcMeaning('chassis', c), dtcStatus(stb))); if (!codes.length) add('Chassis', 'None', 'No stored codes'); }
+    if (l.data) { codes.forEach(([c, stb]) => add('Chassis', c.slice(0, 5), dtcMeaning('chassis', c), dtcStatus(stb))); if (!codes.length) add('Chassis', 'None', 'No stored codes'); has.chas = codes.length > 0; }
     else add('Chassis', '', l.neg != null ? `Refused the question (${hex(l.neg)} ${NRC[l.neg] || ''})` : 'No answer');
   } finally { try { await elm.scanClose(); } catch (e) {} }
   // ABS
@@ -1945,31 +1996,41 @@ $('codesBtn').onclick = () => moreRun('Fault codes', async elm => {
     const count = b[0] === 0x53 ? b[1] : null;
     if (codes.length) codes.forEach(c => add('ABS', c, dtcMeaning('abs', c), 'Stored'));
     else add('ABS', count === 0 ? 'None' : '', count === 0 ? 'No stored codes' : count != null ? `${count} stored, but the list didn't come back` : 'Answered in a form not decoded yet');
+    has.abs = codes.length > 0 || !!count;
   }
   logLine('# CODES FOUND: ' + (rows.filter(x => /^[PCBU][0-9A-F]{4}$/.test(x[1])).map(x => `${x[0]} ${x[1]}`).join(', ') || 'none'));
-  codesShow(rows, 'Nothing was cleared. Stored codes stay until the computer erases them after enough good rides (40 for most), or until they are cleared.');
-  if (S.engCodes || S.engLamp) $('engClearBox').style.display = '';
-});
-$('engClearBtn').onclick = () => { $('engClearAsk').style.display = ''; };
-$('engClearNo').onclick = () => { $('engClearAsk').style.display = 'none'; };
+  codesShow(rows, (lead ? lead + ' ' : 'Nothing was cleared. ') + 'Stored codes stay until the computer erases them after enough good rides (40 for most), or until they are cleared.');
+  for (const k of CLEAR_KINDS) if (has[k]) $(k + 'ClearBox').style.display = '';
+}
+$('codesBtn').onclick = () => moreRun('Fault codes', elm => codesRead(elm));
+for (const k of CLEAR_KINDS) {
+  $(k + 'ClearBtn').onclick = () => { for (const j of CLEAR_KINDS) $(j + 'ClearAsk').style.display = j === k ? '' : 'none'; };
+  $(k + 'ClearNo').onclick = () => { $(k + 'ClearAsk').style.display = 'none'; };
+}
+// each clear: say what came back in plain words, then read every computer again so Kevin sees what returned
+const clearWord = (name, r) => r && r.pending ? `The ${name} said it was still working on the clear; the codes below show what it did.` : r && r.ok ? `The ${name} accepted the clear.` : r && r.neg != null ? `The ${name} refused the clear (${hex(r.neg)} ${NRC[r.neg] || ''}), so nothing was cleared.` : `No clear answer from the ${name}. The log has what came back.`;
 $('engClearYes').onclick = () => moreRun('Clear engine codes', async elm => {
-  $('engClearAsk').style.display = 'none'; $('engClearBox').style.display = 'none';
-  codesShow([], 'Clearing the engine codes…');
+  clearHide(); codesShow([], 'Clearing the engine codes…');
   logLine('# CLEAR ENGINE CODES: confirmed on the page; sending OBD 04 to the engine computer only');
-  try {
-    await elm.diagOpen();
-    elm.clearOk = true;
-    const {r, raw} = await elm.clearEngineCodes();
-    logLine('# CLEAR ENGINE CODES reply: ' + raw);
-    const ok = r && r.data != null && !(r.neg != null);
-    const ask = async q => { try { return await elm.obdAsk(q); } catch (e) { return null; } };
-    const st = await ask([0x03]), mil = await ask([0x01, 0x01]);
-    const left = []; if (st && st.data) for (let i = 1; i + 1 < st.data.length; i += 2) if (st.data[i] || st.data[i + 1]) left.push(obdCode(st.data[i], st.data[i + 1]));
-    const lamp = mil && mil.data && mil.data.length >= 2 ? ((mil.data[1] & 0x80) ? 'on' : 'off') : '?';
-    logLine(`# CLEAR ENGINE CODES after: stored ${left.join(' ') || 'none'}; lamp ${lamp}`);
-    codesShow([['Engine', left.length ? left.join(', ') : 'None', left.length ? 'Still there after clearing: the fault is likely still present' : 'No stored codes', ok ? 'Cleared' : 'Clear not confirmed']],
-      ok ? `The engine computer accepted the clear. Warning lamp ${lamp}. Read the codes again after a ride to see if anything comes back.` : (r && r.neg != null ? `The engine computer refused the clear (${hex(r.neg)} ${NRC[r.neg] || ''}). Check the engine is off and the ignition is on.` : 'No clear answer from the engine computer. The log has what came back.'));
-  } finally { elm.clearOk = false; try { await elm.diagClose(); } catch (e) {} }
+  let res = null;
+  try { await elm.diagOpen(); elm.clearOk = 'eng'; const {r, raw} = await elm.clearEngineCodes(); logLine('# CLEAR ENGINE CODES reply: ' + raw); res = {ok: !!(r && r.data), neg: r && r.neg}; }
+  finally { elm.clearOk = false; try { await elm.diagClose(); } catch (e) {} }
+  await codesRead(elm, clearWord('engine computer', res));
+});
+$('chasClearYes').onclick = () => moreRun('Clear chassis codes', async elm => {
+  clearHide(); codesShow([], 'Clearing the chassis computer codes…');
+  logLine('# CLEAR CHASSIS CODES: confirmed on the page; sending 14 FF FF FF to the chassis computer (C7) only, in its normal session');
+  let res = null;
+  try { await elm.c7Open(); elm.clearOk = 'chas'; const r = await elm.clearChassisCodes(); logLine('# CLEAR CHASSIS CODES reply: ' + r.raw); res = r; }
+  finally { elm.clearOk = false; try { await elm.scanClose(); } catch (e) {} }
+  await codesRead(elm, clearWord('chassis computer', res));
+});
+$('absClearYes').onclick = () => moreRun('Clear ABS codes', async elm => {
+  clearHide(); codesShow([], 'Clearing the ABS codes. Waking the ABS can take up to 15 seconds…');
+  logLine('# CLEAR ABS CODES: confirmed on the page; sending 14 00 00 to the ABS unit only');
+  elm.clearOk = 'abs'; let res = null;
+  try { res = await elm.clearAbsCodes(); for (const t of elm.absTrace || []) logLine('# CLEAR ABS ' + t); } finally { elm.clearOk = false; }
+  await codesRead(elm, clearWord('ABS unit', res));
 });
 // ---- Roll call: every 29-bit address is asked for its VIN (22 F190) and serial (22 F18C), read items only ----
 const KNOWN_ADDR = {D5: 'engine computer', D6: 'engine computer (answers here on your bike)', C1: 'dash (instruments)', C7: 'chassis computer with the suspension software (TSAS)'};
