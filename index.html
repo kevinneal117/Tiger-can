@@ -210,6 +210,14 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <p class="note">Reads the stored fault codes from the engine computer, the chassis computer and the ABS, with what each one means. It only reads: nothing is cleared. Ignition on, kill switch on RUN; the engine can be off. The ABS part can take 15 seconds.</p>
     <div class="row" style="margin-top:10px"><button class="pri" id="codesBtn" disabled>Read fault codes</button><button class="shareLog">Share log</button></div>
     <div id="codesOut" style="margin-top:10px"></div>
+    <div id="engClearBox" style="display:none;margin-top:10px">
+      <div class="row"><button id="engClearBtn">Clear engine codes…</button></div>
+      <div id="engClearAsk" style="display:none;margin-top:8px;border:2px solid var(--warn,#ff9f0a);border-radius:10px;padding:10px">
+        <p><b>Clear the engine computer's fault codes?</b></p>
+        <p class="note">This clears the engine's stored and pending codes and their freeze-frame data, turns the engine warning lamp off, and resets the emissions readiness checks, which then take a few rides to finish again. If the fault is still there, its code comes back. The chassis computer's and the ABS codes are not touched. Engine off, ignition on.</p>
+        <div class="row" style="margin-top:8px"><button class="pri" id="engClearYes">Yes, clear the engine codes</button><button id="engClearNo">Cancel</button></div>
+      </div>
+    </div>
   </div>
   <div class="card">
     <h2>Engine computer check</h2>
@@ -806,6 +814,19 @@ class Elm {
       return udsReply(lines, bytes[0]);
     } finally { await this.cmd('ATSHDA' + hex(this.ecu ?? 0xD6) + 'F1'); }
   }
+  // Clear the engine computer's fault codes: standard OBD mode 04, the one clearing this page can send.
+  // Kevin picked it on 2 Jan 2027. It only runs from the Fault codes card's confirm step, which sets this.clearOk.
+  // Nothing here clears the chassis computer or the ABS.
+  async clearEngineCodes() {
+    if (!this.clearOk || !this.inDiag) throw new Error('Clearing engine codes needs the confirm step first');
+    this.clearOk = false;
+    await this.cmd('ATSHDB33F1');
+    try {
+      const lines = (await this.cmd('04', 8000));
+      const mine = lines.filter(l => l.replace(/\s/g, '').toUpperCase().startsWith('18DAF1' + hex(this.ecu ?? 0xD6)));
+      return {r: udsReply(mine, 0x04), raw: lines.join(' | ') || '(no reply)'};
+    } finally { await this.cmd('ATSHDA' + hex(this.ecu ?? 0xD6) + 'F1'); }
+  }
   // Throttle balance, the way TigerTool asks it: 29-bit, the scanner's auto-formatting off, so the length byte is
   // written by hand ("03 22 01 03"). Read items only: 0133 status, then 0103 / 0117 / 0131 for cylinders 1, 2 and 3.
   async tbOpen() {
@@ -976,6 +997,12 @@ const DTC_MEANING = {
 };
 // Codes the manual treats as information rather than a fault
 const DTC_INFO = {C1086: 'Information only: the rear preload calibration finished. Not a fault', C1127: 'Information only: logged after the chassis computer\'s software was loaded'};
+// UDS status byte in plain words: bit 0 failing right now, bit 2 pending, bit 3 confirmed (stored), bit 7 warning lamp asked for
+function dtcStatus(b) {
+  if (b == null) return '';
+  const w = (b & 0x01) ? 'Active now' : (b & 0x08) ? 'Stored, not active now' : (b & 0x04) ? 'Pending, not confirmed yet' : 'Stored earlier';
+  return w + ((b & 0x80) ? ', warning lamp asked for' : '');
+}
 function dtcMeaning(where, code) { const c = code.slice(0, 5); return DTC_INFO[c] || DTC_MEANING[where][c] || 'Not in the service manual\'s list'; }
 function dtcText(a, b, c) {
   const n = (a << 8) | b;
@@ -1053,8 +1080,9 @@ class DemoTransport {
     else if (c === '0902') msg = [0x49, 0x02, 0x01, ...a('SMTDEMO1234567890')];
     else if (c === '0904') msg = [0x49, 0x04, 0x01, ...a('T9999DEMO'), 0, 0, 0, 0, 0, 0, 0];
     else if (c === '090A') msg = [0x49, 0x0A, 0x01, ...a('ECM-EngineControl'), 0, 0, 0];
-    else if (c === '0101') msg = [0x41, 0x01, 0x82, 0x07, 0x65, 0x00];
-    else if (c === '03') msg = [0x43, 0x02, 0x01, 0x23, 0x05, 0x62];
+    else if (c === '0101') msg = this.engCleared ? [0x41, 0x01, 0x00, 0x07, 0x65, 0x00] : [0x41, 0x01, 0x82, 0x07, 0x65, 0x00];
+    else if (c === '03') msg = this.engCleared ? [0x43, 0x00] : [0x43, 0x02, 0x01, 0x23, 0x05, 0x62];
+    else if (c === '04') { this.engCleared = true; msg = [0x44]; }
     else if (c === '07') msg = [0x47, 0x00];
     else if (/^02[0-9A-F]{2}00$/.test(c)) { const pid = q[1]; const v = {0x02: [0x00, 0x00]}[pid]; msg = v ? [0x42, pid, 0x00, ...v] : [0x7F, 0x02, 0x12]; }
     else if (/^01[0-9A-F]{2}$/.test(c)) { const pid = q[1]; const v = {0x03: [0x02, 0x00], 0x13: [0x01], 0x14: [Math.round(20 + Math.random() * 150), 0x82], 0x06: [0x82], 0x07: [0x7E], 0x04: [0x2A], 0x05: [128]}[pid]; msg = v ? [0x41, pid, ...v] : [0x7F, 0x01, 0x12]; }
@@ -1093,7 +1121,7 @@ class DemoTransport {
     }
     if (this.sp === '3' && c === '1340FF') return setTimeout(() => this.out('53 01\r\r>'), 400);
     if (this.sp === '3' && c === '134000') return setTimeout(() => this.out('53 56 82\r\r>'), 400);
-    if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && (c === '03190108' || c === '03190208')) return this.out(c === '03190108' ? '18 DA F1 C7 06 59 01 FF 00 00 01\r\r>' : '18 DA F1 C7 07 59 02 FF 50 86 00 08\r\r>'); // pretend: one code, C1086
+    if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && (c === '03190108' || c === '03190208')) return this.out(c === '03190108' ? '18 DA F1 C7 06 59 01 FF 00 00 02\r\r>' : '18 DA F1 C7 10 0B 59 02 FF 50 86 00\r18 DA F1 C7 21 08 50 60 00 69\r\r>'); // pretend: C1086 stored, C1060 active now
     if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && /^0322[0-9A-F]{4}$/.test(c)) {
       const did = c.slice(4);
       if (this.cra != null || this.cm) return this.out('NO DATA\r\r>');
@@ -1131,7 +1159,7 @@ class DemoTransport {
       return this.out('18 DA F1 C1 03 7F 22 33\r\r>');
     }
     if (this.sp === '7' && this.sh === 'DAD6F1' && !this.caf && (c === '03190108' || c === '03190208')) return this.out(this.cra == null && !this.cm ? this.uds(c.slice(2)) : 'NO DATA\r\r>');
-    if (this.sp === '7' && this.sh === 'DB33F1' && (['0902', '0904', '090A', '0101', '03', '07'].includes(c) || /^02[0-9A-F]{2}00$/.test(c) || (/^01(03|13|14|06|07|04|05)$/.test(c) && this.caf))) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>');
+    if (this.sp === '7' && this.sh === 'DB33F1' && (['0902', '0904', '090A', '0101', '03', '04', '07'].includes(c) || /^02[0-9A-F]{2}00$/.test(c) || (/^01(03|13|14|06|07|04|05)$/.test(c) && this.caf))) return this.out(this.cra == null && !this.cm ? this.uds(c) : 'NO DATA\r\r>');
     if (c === 'ATMA') {
       let sent = 0; const unfiltered = this.cra == null && this.cm === 0;
       this.mon = setInterval(() => {
@@ -1770,7 +1798,7 @@ function moreButtons(on) { for (const id of ['codesBtn', 'ffBtn', 'o2Btn', 'absB
 async function moreRun(name, fn) {
   if (!S.elm || MORE.busy) return;
   await stopAll(); MORE.busy = true; moreButtons(false);
-  logLine(`# CHECK START: ${name} (read only)`);
+  logLine(`# CHECK START: ${name}${/^Clear /.test(name) ? ', confirmed on the page' : ' (read only)'}`);
   try { await fn(S.elm); } catch (e) { moreShow(name, [], 'Problem: ' + errText(e)); logLine(`# CHECK problem: ${errText(e)}`); }
   finally { logLine(`# CHECK END: ${name}`); MORE.busy = false; moreButtons(true); }
 }
@@ -1869,10 +1897,11 @@ $('absBtn').onclick = () => moreRun('ABS fault codes', async elm => {
 });
 // ---- Fault codes: engine (OBD 01 01, 03, 07), chassis computer (UDS 19 01 08 / 19 02 08 at C7), ABS (K-line 13 40 FF / 13 40 00). Read only ----
 function codesShow(rows, note) {
-  $('codesOut').innerHTML = (rows.length ? '<table><thead><tr><th>Computer</th><th>Code</th><th>What it means</th></tr></thead><tbody>' + rows.map(([w, c, m]) => `<tr><td>${esc(w)}</td><td><b>${esc(c)}</b></td><td>${esc(m)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
+  $('codesOut').innerHTML = (rows.length ? '<table><thead><tr><th>Computer</th><th>Code</th><th>Status</th><th>What it means</th></tr></thead><tbody>' + rows.map(([w, c, m, st]) => `<tr><td>${esc(w)}</td><td><b>${esc(c)}</b></td><td>${esc(st || '')}</td><td>${esc(m)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
 }
 $('codesBtn').onclick = () => moreRun('Fault codes', async elm => {
-  const rows = [], add = (w, c, m) => { rows.push([w, c, m]); codesShow(rows, 'Reading…'); };
+  const rows = [], add = (w, c, m, st) => { rows.push([w, c, m, st]); codesShow(rows, 'Reading…'); };
+  $('engClearBox').style.display = 'none'; $('engClearAsk').style.display = 'none';
   codesShow([], 'Asking the engine computer…');
   // engine computer
   try {
@@ -1885,9 +1914,10 @@ $('codesBtn').onclick = () => moreRun('Fault codes', async elm => {
     else {
       const s1 = list(st), p1 = list(pd).filter(c => !s1.includes(c));
       if (mil && mil.data && mil.data.length >= 2) add('Engine', 'Lamp', (mil.data[1] & 0x80) ? 'Warning lamp on' : 'Warning lamp off');
-      s1.forEach(c => add('Engine', c, dtcMeaning('engine', c)));
-      p1.forEach(c => add('Engine', c, 'Pending, not confirmed yet: ' + dtcMeaning('engine', c)));
-      if (!s1.length && !p1.length) add('Engine', 'None', 'No stored or pending codes');
+      s1.forEach(c => add('Engine', c, dtcMeaning('engine', c), 'Stored'));
+      p1.forEach(c => add('Engine', c, dtcMeaning('engine', c), 'Pending, not confirmed yet'));
+      if (!s1.length && !p1.length) add('Engine', 'None', 'No stored or pending codes'); // no answer to pending (07) counts as none
+      S.engCodes = s1.length + p1.length; S.engLamp = !!(mil && mil.data && (mil.data[1] & 0x80));
     }
   } finally { try { await elm.diagClose(); } catch (e) {} }
   // chassis computer
@@ -1899,8 +1929,8 @@ $('codesBtn').onclick = () => moreRun('Fault codes', async elm => {
     const n = await elm.rawAsk('03190108'), l = await elm.rawAsk('03190208');
     logLine(`# CODES chassis: count ${n.raw}; list ${l.raw}`);
     const codes = [];
-    if (l.data) for (let i = 2; i + 3 < l.data.length; i += 4) codes.push(dtcText(l.data[i], l.data[i + 1], l.data[i + 2]));
-    if (l.data) { codes.forEach(c => add('Chassis', c.slice(0, 5), dtcMeaning('chassis', c))); if (!codes.length) add('Chassis', 'None', 'No stored codes'); }
+    if (l.data) for (let i = 2; i + 3 < l.data.length; i += 4) codes.push([dtcText(l.data[i], l.data[i + 1], l.data[i + 2]), l.data[i + 3]]);
+    if (l.data) { codes.forEach(([c, stb]) => add('Chassis', c.slice(0, 5), dtcMeaning('chassis', c), dtcStatus(stb))); if (!codes.length) add('Chassis', 'None', 'No stored codes'); }
     else add('Chassis', '', l.neg != null ? `Refused the question (${hex(l.neg)} ${NRC[l.neg] || ''})` : 'No answer');
   } finally { try { await elm.scanClose(); } catch (e) {} }
   // ABS
@@ -1913,11 +1943,33 @@ $('codesBtn').onclick = () => moreRun('Fault codes', async elm => {
   else {
     const codes = []; if (li[0] === 0x53) for (let i = 1; i + 1 < li.length; i += 2) if (li[i] || li[i + 1]) codes.push(obdCode(li[i], li[i + 1]));
     const count = b[0] === 0x53 ? b[1] : null;
-    if (codes.length) codes.forEach(c => add('ABS', c, dtcMeaning('abs', c)));
+    if (codes.length) codes.forEach(c => add('ABS', c, dtcMeaning('abs', c), 'Stored'));
     else add('ABS', count === 0 ? 'None' : '', count === 0 ? 'No stored codes' : count != null ? `${count} stored, but the list didn't come back` : 'Answered in a form not decoded yet');
   }
   logLine('# CODES FOUND: ' + (rows.filter(x => /^[PCBU][0-9A-F]{4}$/.test(x[1])).map(x => `${x[0]} ${x[1]}`).join(', ') || 'none'));
-  codesShow(rows, 'Nothing was cleared. Codes stay until the computer erases them after enough good rides, or until they are cleared.');
+  codesShow(rows, 'Nothing was cleared. Stored codes stay until the computer erases them after enough good rides (40 for most), or until they are cleared.');
+  if (S.engCodes || S.engLamp) $('engClearBox').style.display = '';
+});
+$('engClearBtn').onclick = () => { $('engClearAsk').style.display = ''; };
+$('engClearNo').onclick = () => { $('engClearAsk').style.display = 'none'; };
+$('engClearYes').onclick = () => moreRun('Clear engine codes', async elm => {
+  $('engClearAsk').style.display = 'none'; $('engClearBox').style.display = 'none';
+  codesShow([], 'Clearing the engine codes…');
+  logLine('# CLEAR ENGINE CODES: confirmed on the page; sending OBD 04 to the engine computer only');
+  try {
+    await elm.diagOpen();
+    elm.clearOk = true;
+    const {r, raw} = await elm.clearEngineCodes();
+    logLine('# CLEAR ENGINE CODES reply: ' + raw);
+    const ok = r && r.data != null && !(r.neg != null);
+    const ask = async q => { try { return await elm.obdAsk(q); } catch (e) { return null; } };
+    const st = await ask([0x03]), mil = await ask([0x01, 0x01]);
+    const left = []; if (st && st.data) for (let i = 1; i + 1 < st.data.length; i += 2) if (st.data[i] || st.data[i + 1]) left.push(obdCode(st.data[i], st.data[i + 1]));
+    const lamp = mil && mil.data && mil.data.length >= 2 ? ((mil.data[1] & 0x80) ? 'on' : 'off') : '?';
+    logLine(`# CLEAR ENGINE CODES after: stored ${left.join(' ') || 'none'}; lamp ${lamp}`);
+    codesShow([['Engine', left.length ? left.join(', ') : 'None', left.length ? 'Still there after clearing: the fault is likely still present' : 'No stored codes', ok ? 'Cleared' : 'Clear not confirmed']],
+      ok ? `The engine computer accepted the clear. Warning lamp ${lamp}. Read the codes again after a ride to see if anything comes back.` : (r && r.neg != null ? `The engine computer refused the clear (${hex(r.neg)} ${NRC[r.neg] || ''}). Check the engine is off and the ignition is on.` : 'No clear answer from the engine computer. The log has what came back.'));
+  } finally { elm.clearOk = false; try { await elm.diagClose(); } catch (e) {} }
 });
 // ---- Roll call: every 29-bit address is asked for its VIN (22 F190) and serial (22 F18C), read items only ----
 const KNOWN_ADDR = {D5: 'engine computer', D6: 'engine computer (answers here on your bike)', C1: 'dash (instruments)', C7: 'chassis computer with the suspension software (TSAS)'};
