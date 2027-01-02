@@ -206,6 +206,12 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <p class="note">10 quiet seconds, then one step, then a few quiet seconds, about half a minute. Everything except cruise control can be done on the stand. Cruise control is riding only.</p>
   </div>
   <div class="card">
+    <h2>Fault codes</h2>
+    <p class="note">Reads the stored fault codes from the engine computer, the chassis computer and the ABS, with what each one means. It only reads: nothing is cleared. Ignition on, kill switch on RUN; the engine can be off. The ABS part can take 15 seconds.</p>
+    <div class="row" style="margin-top:10px"><button class="pri" id="codesBtn" disabled>Read fault codes</button><button class="shareLog">Share log</button></div>
+    <div id="codesOut" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
     <h2>Engine computer check</h2>
     <p class="note">Asks the engine computer for its details and any stored fault codes, the same way TigerTool does. It only asks questions: it never clears codes, changes settings or unlocks anything. Ignition on; the engine can be off.</p>
     <div class="row" style="margin-top:10px"><button class="pri" id="diagBtn" disabled>Read details and fault codes</button><button class="shareLog">Share log</button></div>
@@ -962,6 +968,15 @@ function udsReply(lines, sid) {
 // a 2-byte standard OBD fault code -> "P0123"
 const obdCode = (a, b) => 'PCBU'[a >> 6] + hex(((a & 0x3F) << 8) | b, 4);
 const ascii = d => d.filter(x => x >= 0x20 && x < 0x7F).map(x => String.fromCharCode(x)).join('').trim();
+// Fault code meanings, from the Tiger 1200 service manual's code tables (engine, chassis computer, ABS)
+const DTC_MEANING = {
+  engine: {P0030: "Oxygen sensor 1 heater open circuit or short to ground", P0032: "Oxygen sensor 1 heater short circuit to vBatt", P0105: "Manifold absolute pressure sensor 1 open circuit or short circuit to 5 Volt sensor supply", P0107: "Manifold absolute pressure sensor 1 short circuit to ground", P0110: "Intake air temperature sensor open circuit or short circuit to 5 Volt sensor supply", P0112: "Intake air temperature sensor short circuit to ground", P0115: "Engine coolant temperature sensor open circuit or short circuit to 5 Volt sensor supply", P0117: "Engine coolant temperature sensor short circuit to ground", P0120: "Throttle position sensor 1 short circuit or open circuit", P0122: "Throttle position sensor 1 short circuit to ground or open circuit", P0130: "Oxygen sensor 1 open circuit or short circuit to vBatt", P0131: "Oxygen sensor 1 short circuit to ground", P0201: "Injector 1 circuit malfunction", P0202: "Injector 2 circuit malfunction", P0203: "Injector 3 circuit malfunction", P0220: "Throttle position sensor 2 short circuit to vBatt or open circuit", P0222: "Throttle position sensor 2 short circuit to ground", P0335: "Crankshaft sensor circuit malfunction", P0351: "Ignition coil 1 malfunction", P0352: "Ignition coil 2 malfunction", P0353: "Ignition coil 3 malfunction", P0412: "Secondary air injection short circuit to ground or open circuit", P044F: "Secondary air injection short circuit to vBatt", P0443: "Purge valve short circuit to ground or open circuit", P0459: "Purge valve short circuit to vBatt", P0460: "Fuel level sensor circuit malfunction", P0500: "Vehicle speed sensor malfunction", P0560: "System voltage - battery circuit malfunction", P056C: "Twist grip cruise cancel switch malfunction", P0603: "EEPROM Error", P0606: "ECM internal error", P0914: "Gear position sensor short circuit to ground or open circuit", P0917: "Gear position sensor short circuit to 5 Volt sensor supply", P1105: "Manifold absolute pressure sensor 1 pipe malfunction", P1135: "Traction Control prevented due to malfunction", P1136: "Cornering Traction Control disabled due to Inertial Measurement Unit (IMU) malfunction", P1520: "Unmatched ABS module", P1521: "CAN fault - lost communication with ABS module or ABS system status error", P1574: "Cruise control prevented due to other malfunction condition", P1604: "ECM tamper detected - return to Triumph", P1605: "ECM locked by the tune lock function", P1607: "ECM ride by wire internal error", P1608: "ECM ride by wire internal error", P1614: "Instrument ID incompatible", P1640: "Roll-over detection disabled due to Inertial Measurement Unit (IMU) malfunction", P1659: "Ignition power supply malfunction", P1685: "Main relay circuit malfunction", P1690: "CAN Fault", P1695: "CAN fault - lost communication with instrument panel", P1698: "5 Volt sensor supply malfunction", P16A0: "Engine ECM detects Inertial Measurement Unit (IMU) present but ID incompatible", P16A1: "Engine ECM detects Inertial Measurement Unit (IMU) circuit malfunction", P16A2: "Engine ECM detects Inertial Measurement Unit (IMU) present but with signal error", P16A3: "Chassis ECM communication error", P16A4: "Chassis ECM malfunction - check Chassis ECM diagnostics", P1702: "Shift force sensor circuit low voltage", P1703: "Shift force sensor circuit high voltage", P2100: "Throttle actuator control motor open circuit", P2102: "Throttle actuator control internal motor relay does not operate", P2103: "Throttle actuator control internal motor relay operates continually", P2111: "Throttle valve drive error (stuck open)", P2119: "Throttle valve drive error", P2120: "Twist grip position sensor 1 short circuit to ground or open circuit", P2123: "Twist grip position sensor 1 short circuit to vBatt", P2125: "Twist grip position sensor 2 short circuit to ground or open circuit", P2128: "Twist grip position sensor 2 short circuit to vBatt", P2135: "Throttle position sensor 1 correlation error with throttle position sensor 2", P2138: "Twist grip position sensor 1 correlation error with twist grip position 2", P2226: "Ambient air pressure sensor circuit open circuit or short circuit to 5 Volt sensor supply", P2228: "Ambient air pressure sensor circuit short circuit to ground"},
+  chassis: {C1010: "Ambient temperature sensor signal over temperature", C1011: "Swinging arm position sensor signal low", C1012: "Swinging arm position sensor signal high", C1013: "Swinging arm position sensor signal implausible", C1017: "Instrument wake-up signal overcurrent", C1022: "Rear rebound damping solenoid undercurrent", C1023: "Rear rebound damping solenoid overcurrent", C1024: "Windscreen motor undercurrent", C1025: "Windscreen motor overcurrent", C1026: "Windscreen motor malfunction", C1027: "5V sensor supply malfunction", C1028: "Preload motor undercurrent", C1029: "Preload motor overcurrent", C1030: "Preload motor malfunction", C1042: "Fog lights undercurrent", C1043: "Left and right fog light overcurrent", C1046: "Rear light undercurrent", C1047: "Rear light overcurrent", C1050: "Brake light undercurrent", C1051: "Brake light overcurrent", C1052: "Left front direction indicator undercurrent", C1053: "Left front direction indicator overcurrent", C1054: "Left rear direction indicator undercurrent", C1055: "Left rear direction indicator overcurrent", C1056: "Right front direction indicator undercurrent", C1057: "Right front direction indicator overcurrent", C1058: "Right rear direction indicator undercurrent", C1059: "Right rear direction indicator overcurrent", C1060: "Horn undercurrent", C1061: "Horn overcurrent", C1062: "Rider heated seat undercurrent", C1063: "Rider heated seat overcurrent", C1064: "Passenger heated seat undercurrent", C1065: "Passenger heated seat overcurrent", C1066: "Right heated grip undercurrent", C1067: "Right heated grip overcurrent", C1068: "Left heated grip undercurrent", C1069: "Left heated grip overcurrent", C1070: "Cooling fan undercurrent", C1071: "Cooling fan overcurrent", C1072: "Fuel pump undercurrent", C1073: "Fuel pump overcurrent", C1074: "Universal Serial Bus (USB) power socket overcurrent", C1075: "Passenger accessory power socket overcurrent", C1076: "Top box accessory power socket overcurrent", C1077: "Starter motor solenoid undercurrent", C1078: "Starter motor solenoid overcurrent", C1079: "TSAS - Solenoid valves implausible signal", C1080: "Preload adjustment has not completed within set time period", C1081: "Rear preload motor circuit malfunction", C1082: "Rear preload motor adjustment prevented due to low battery voltage", C1083: "Rear preload motor position error - motor travel during initialisation procedure was outside normal limits", C1084: "Rear preload motor position error - motor end of travel position error", C1085: "Rear preload motor initialisation interrupted by user", C1086: "Rear preload motor initialisation completed", C1087: "CAN fault - lost communication with instruments", C1088: "CAN fault - lost communication with ABS module", C1089: "Inertial Measurement Unit (IMU) ID incompatible", C1090: "CAN fault - lost communication with Inertial Measurement Unit (IMU)", C1091: "CAN fault - lost communication with Engine ECM", C1092: "Inertial Measurement Unit (IMU) signal error (CAN)", C1095: "Chassis ECM internal error", C1097: "Front wheel sensor unit battery alert", C1098: "Rear wheel sensor unit battery alert", C1099: "Front wheel sensor unit fault", C1100: "Rear wheel sensor unit fault", C1101: "Front wheel sensor unit loss of communication error", C1102: "Rear wheel sensor unit loss of communication error", C1103: "Immobiliser antenna - loss of communication with key", C1104: "Invalid key: key authentication unsuccessful", C1105: "Immobiliser antenna internal error", C1106: "No engine ECM immobiliser communication", C1107: "TSAS - Inertial Measurement Unit (IMU) implausible signal", C1108: "TSAS - ABS implausible signal", C1109: "TSAS - engine ECM implausible signal", C1110: "TSAS general error", C1114: "Passenger heated seat switch malfunction", C1115: "Passenger heated seat switch position one malfunction", C1116: "Passenger heated seat switch position two malfunction", C1117: "Left fork stepper motor undercurrent", C1118: "Left fork stepper motor (compression) driver error", C1119: "Left fork stepper motor overcurrent", C1120: "Right fork stepper motor undercurrent", C1121: "Right fork stepper motor (rebound) driver error", C1122: "Right fork stepper motor overcurrent", C1124: "Chassis ECM restarted due to process time out during normal operation", C1125: "Chassis ECM restarted due to process time out during normal operation", C1126: "Chassis ECM restarted due to process time out during normal operation", C1127: "Chassis ECM restarted due to calibration download", C1128: "Unexpected chassis ECM restart", C1129: "Power supply interrupted", C1130: "Chassis ECM parameters reset to default", C1131: "Rear preload motor minimum end stop detection error. Preload motor not inhibited.", C1132: "Rear preload motor minimum end stop detection error. Preload motor inhibited.", C1133: "Rear preload motor Maximum end stop detection error. Preload motor not inhibited.", C1134: "Rear preload motor Maximum end stop detection error. Preload motor inhibited.", C1136: "Electronic steering lock ID incompatible", C1137: "Electronic steering lock Internal Error", C1138: "Electronic steering lock motor fault", C1140: "Electronic steering lock Intermediate stop", C1141: "Electronic steering lock operation time out", C1142: "Electronic steering lock internal switch fault - both switches ON", C1143: "Electronic steering lock internal switch fault - both switches OFF", C1144: "Electronic steering lock operation time out", C1145: "Incorrect chassis ECM calibration - electronic steering lock detected but not expected", C1146: "Electronic Steering Lock - lock conditions not correct, ABS message missing", C1147: "Chassis ECM ignition output 1 over current", C1148: "Chassis ECM ignition output 1 under current", C1149: "Key missing during riding", C1150: "CAN fault - lost communication with electronic steering lock", C1151: "Ignition ON requested with no key in range", C1152: "Chassis ECM ignition output 2 over current", C1153: "Chassis ECM ignition output 2 under current", C1154: "Engine stop switch lock enabled", C1155: "Engine stop switch lock active"},
+  abs: {C1611: "Front wheel sensor short circuit to ground or open circuit", C1612: "Front wheel sensor incorrect or missing signal", C1613: "Rear wheel sensor short circuit to ground or open circuit", C1614: "Rear wheel sensor incorrect or missing signal", C1621: "Front wheel pulser ring missing teeth", C1623: "Rear wheel pulser ring missing teeth", C1631: "Front wheel input solenoid short circuit to ground or open circuit", C1632: "Front wheel output solenoid short circuit to ground or open circuit", C1633: "Rear wheel input solenoid short circuit to ground or open circuit", C1634: "Rear wheel output solenoid short circuit to ground or open circuit", C1635: "Master cylinder isolation valve short circuit to ground or open circuit", C1636: "Low pressure feed valve short circuit to ground or open circuit", C1641: "Front wheel Actuator (Hydraulic control) wheel lock", C1643: "Rear wheel Actuator (Hydraulic control) wheel lock", C1651: "Motor circuit fault", C1652: "Motor - does not run", C1653: "Motor - runs continually", C1654: "Solenoid relay does not operate or operates continually", C1661: "Power source voltage too low", C1662: "Power source voltage too high", C1663: "Power source - short term under-voltage detected", C1664: "Power source - long term Under-voltage detected", C1671: "Incorrect tyre size detected", C1681: "ABS ECM internal error", C1682: "CAN fault - lost communication with engine ECM", C1683: "CAN fault - lost communication with instrument panel", C1684: "CAN fault - all communication lost", C1690: "Modulator - active pressure control malfunction", C1691: "Modulator input (master cylinder) pressure sensor malfunction", C1692: "Modulator output (wheel) pressure sensor malfunction", C1700: "ABS variant coding error", C1711: "Inertial Measurement Unit (IMU) ID incompatible", C1712: "CAN fault - lost communication with Inertial Measurement Unit (IMU)", C1713: "Inertial Measurement Unit (IMU) signal error", C1714: "Inertial Measurement Unit (IMU) voltage too high or voltage too low"},
+};
+// Codes the manual treats as information rather than a fault
+const DTC_INFO = {C1086: 'Information only: the rear preload calibration finished. Not a fault', C1127: 'Information only: logged after the chassis computer\'s software was loaded'};
+function dtcMeaning(where, code) { const c = code.slice(0, 5); return DTC_INFO[c] || DTC_MEANING[where][c] || 'Not in the service manual\'s list'; }
 function dtcText(a, b, c) {
   const n = (a << 8) | b;
   return 'PCBU'[n >> 14] + hex(n & 0x3FFF, 4) + '-' + hex(c);
@@ -1078,6 +1093,7 @@ class DemoTransport {
     }
     if (this.sp === '3' && c === '1340FF') return setTimeout(() => this.out('53 01\r\r>'), 400);
     if (this.sp === '3' && c === '134000') return setTimeout(() => this.out('53 56 82\r\r>'), 400);
+    if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && (c === '03190108' || c === '03190208')) return this.out(c === '03190108' ? '18 DA F1 C7 06 59 01 FF 00 00 01\r\r>' : '18 DA F1 C7 07 59 02 FF 50 86 00 08\r\r>'); // pretend: one code, C1086
     if (this.sp === '7' && this.sh === 'DAC7F1' && !this.caf && /^0322[0-9A-F]{4}$/.test(c)) {
       const did = c.slice(4);
       if (this.cra != null || this.cm) return this.out('NO DATA\r\r>');
@@ -1282,7 +1298,7 @@ function render() {
 setInterval(render, 250);
 
 function enable(on) {
-  for (const id of ['startBtn', 'obdBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'absBtn', 'dashBtn', 'rollBtn', 'scanBtn', 'testBtn', 'rideWatchBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
+  for (const id of ['startBtn', 'obdBtn', 'codesBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'absBtn', 'dashBtn', 'rollBtn', 'scanBtn', 'testBtn', 'rideWatchBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
   try { $('watchBtn').disabled = !on || !SCAN.last?.to; } catch (e) {}
   $('sendBtn').disabled = !on;
   $('connectBtn').textContent = S.tr ? 'Disconnect' : 'Connect';
@@ -1750,7 +1766,7 @@ const MORE = {busy: false, tbStop: false};
 function moreShow(title, rows, note) {
   $('moreOut').innerHTML = `<p class="note"><b>${esc(title)}</b></p>` + (rows.length ? '<table><tbody>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
 }
-function moreButtons(on) { for (const id of ['ffBtn', 'o2Btn', 'absBtn', 'dashBtn', 'rollBtn', 'diagBtn', 'scanBtn', 'testBtn', 'rideWatchBtn']) $(id).disabled = !on || !S.elm; $('tbBtn').disabled = !S.elm || (!on && !MORE.tb); }
+function moreButtons(on) { for (const id of ['codesBtn', 'ffBtn', 'o2Btn', 'absBtn', 'dashBtn', 'rollBtn', 'diagBtn', 'scanBtn', 'testBtn', 'rideWatchBtn']) $(id).disabled = !on || !S.elm; $('tbBtn').disabled = !S.elm || (!on && !MORE.tb); }
 async function moreRun(name, fn) {
   if (!S.elm || MORE.busy) return;
   await stopAll(); MORE.busy = true; moreButtons(false);
@@ -1851,6 +1867,58 @@ $('absBtn').onclick = () => moreRun('ABS fault codes', async elm => {
   if (d) rows.unshift(['Stored ABS codes', d.n === 0 ? 'None' : d.codes.join(', ') || d.n + ' (list not readable)']);
   moreShow('ABS fault codes', rows, d ? (d.n ? 'Shown in the standard letter-and-number form; your ABS manual may list them differently. Nothing was cleared.' : 'Nothing was cleared.') : 'The ABS answered in a form I haven\'t decoded yet. Save the log and send it to me.');
 });
+// ---- Fault codes: engine (OBD 01 01, 03, 07), chassis computer (UDS 19 01 08 / 19 02 08 at C7), ABS (K-line 13 40 FF / 13 40 00). Read only ----
+function codesShow(rows, note) {
+  $('codesOut').innerHTML = (rows.length ? '<table><thead><tr><th>Computer</th><th>Code</th><th>What it means</th></tr></thead><tbody>' + rows.map(([w, c, m]) => `<tr><td>${esc(w)}</td><td><b>${esc(c)}</b></td><td>${esc(m)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
+}
+$('codesBtn').onclick = () => moreRun('Fault codes', async elm => {
+  const rows = [], add = (w, c, m) => { rows.push([w, c, m]); codesShow(rows, 'Reading…'); };
+  codesShow([], 'Asking the engine computer…');
+  // engine computer
+  try {
+    await elm.diagOpen();
+    const ask = async q => { try { return await elm.obdAsk(q); } catch (e) { return null; } };
+    const list = r => { const out = []; if (r && r.data) for (let i = 1; i + 1 < r.data.length; i += 2) if (r.data[i] || r.data[i + 1]) out.push(obdCode(r.data[i], r.data[i + 1])); return out; };
+    const mil = await ask([0x01, 0x01]), st = await ask([0x03]), pd = await ask([0x07]);
+    logLine(`# CODES engine: lamp ${mil && mil.data ? hex(mil.data[1]) : '?'}; stored ${st && st.data ? st.data.map(x => hex(x)).join(' ') : 'no answer'}; pending ${pd && pd.data ? pd.data.map(x => hex(x)).join(' ') : 'no answer'}`);
+    if (!st || !st.data) add('Engine', '', 'No answer. Check the ignition is on and the kill switch is on RUN');
+    else {
+      const s1 = list(st), p1 = list(pd).filter(c => !s1.includes(c));
+      if (mil && mil.data && mil.data.length >= 2) add('Engine', 'Lamp', (mil.data[1] & 0x80) ? 'Warning lamp on' : 'Warning lamp off');
+      s1.forEach(c => add('Engine', c, dtcMeaning('engine', c)));
+      p1.forEach(c => add('Engine', c, 'Pending, not confirmed yet: ' + dtcMeaning('engine', c)));
+      if (!s1.length && !p1.length) add('Engine', 'None', 'No stored or pending codes');
+    }
+  } finally { try { await elm.diagClose(); } catch (e) {} }
+  // chassis computer
+  codesShow(rows, 'Asking the chassis computer…');
+  try {
+    await elm.clearFilters();
+    for (const c of ['ATSP7', 'ATH1', 'ATS1', 'ATCAF0', 'ATCFC1', 'ATCP18', 'ATST19', 'ATAT1']) await elm.cmd(c);
+    await elm.scanTarget('C7');
+    const n = await elm.rawAsk('03190108'), l = await elm.rawAsk('03190208');
+    logLine(`# CODES chassis: count ${n.raw}; list ${l.raw}`);
+    const codes = [];
+    if (l.data) for (let i = 2; i + 3 < l.data.length; i += 4) codes.push(dtcText(l.data[i], l.data[i + 1], l.data[i + 2]));
+    if (l.data) { codes.forEach(c => add('Chassis', c.slice(0, 5), dtcMeaning('chassis', c))); if (!codes.length) add('Chassis', 'None', 'No stored codes'); }
+    else add('Chassis', '', l.neg != null ? `Refused the question (${hex(l.neg)} ${NRC[l.neg] || ''})` : 'No answer');
+  } finally { try { await elm.scanClose(); } catch (e) {} }
+  // ABS
+  codesShow(rows, 'Waking the ABS over the older link. This can take up to 15 seconds…');
+  const r = await elm.absCodes();
+  for (const t of elm.absTrace || []) logLine('# CODES abs ' + t);
+  const b = r.bytes || [], li = r.list || [];
+  if (!b.length) add('ABS', '', 'No answer over the older link');
+  else if (b[0] === 0x7F) add('ABS', '', 'Refused the question');
+  else {
+    const codes = []; if (li[0] === 0x53) for (let i = 1; i + 1 < li.length; i += 2) if (li[i] || li[i + 1]) codes.push(obdCode(li[i], li[i + 1]));
+    const count = b[0] === 0x53 ? b[1] : null;
+    if (codes.length) codes.forEach(c => add('ABS', c, dtcMeaning('abs', c)));
+    else add('ABS', count === 0 ? 'None' : '', count === 0 ? 'No stored codes' : count != null ? `${count} stored, but the list didn't come back` : 'Answered in a form not decoded yet');
+  }
+  logLine('# CODES FOUND: ' + (rows.filter(x => /^[PCBU][0-9A-F]{4}$/.test(x[1])).map(x => `${x[0]} ${x[1]}`).join(', ') || 'none'));
+  codesShow(rows, 'Nothing was cleared. Codes stay until the computer erases them after enough good rides, or until they are cleared.');
+});
 // ---- Roll call: every 29-bit address is asked for its VIN (22 F190) and serial (22 F18C), read items only ----
 const KNOWN_ADDR = {D5: 'engine computer', D6: 'engine computer (answers here on your bike)', C1: 'dash (instruments)', C7: 'chassis computer with the suspension software (TSAS)'};
 $('rollBtn').onclick = () => moreRun('Find the bike\'s computers', async elm => {
@@ -1907,7 +1975,7 @@ $('scanBtn').onclick = async () => {
   // the range finder asks xx00 to xx03 and xxFF for every first byte, so a range with items shows up without asking all 65,536
   const dids = rng === 'probe' ? Array.from({length: 256}, (_, hi) => [0, 1, 2, 3, 0xFF].map(lo => (hi << 8) | lo)).flat() : starts.flatMap(hi => Array.from({length: 256}, (_, lo) => (hi << 8) | lo));
   await stopAll(); SCAN.on = true; SCAN.stop = false; MORE.busy = true; SCAN.alive = null;
-  for (const id of ['ffBtn', 'o2Btn', 'absBtn', 'diagBtn', 'tbBtn']) $(id).disabled = true;
+  for (const id of ['codesBtn', 'ffBtn', 'o2Btn', 'absBtn', 'diagBtn', 'tbBtn']) $(id).disabled = true;
   $('scanBtn').textContent = 'Stop the scan'; $('scanBtn').disabled = false;
   const out = $('scanOut'), found = [], negs = {}; let asked = 0, silent = 0, who = null;
   const show = msg => { out.innerHTML = `<p class="note">${esc(msg)}</p>` + (found.length ? '<table><tbody>' + found.map(f => `<tr><td>${esc(hex(f.did, 4))}</td><td style="font-family:ui-monospace,Menlo,monospace">${esc(f.bytes.map(x => hex(x)).join(' ') || '(empty)')}</td></tr>`).join('') + '</tbody></table>' : ''); };
