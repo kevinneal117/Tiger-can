@@ -185,27 +185,6 @@ button.big{min-height:64px;font-size:18px;width:100%}
 <!-- SETTINGS / SEND -->
 <section class="tab" id="tab-diag">
   <div class="card">
-    <h2>Switch test</h2>
-    <div class="row"><select id="testAct" aria-label="Which test"></select><button id="testBtn" class="pri" disabled>Start</button><button class="shareLog">Share log</button></div>
-    <label style="display:inline-flex;align-items:center;gap:6px;margin-top:8px"><input type="checkbox" id="showKnown">Show tests for things already found</label>
-    <div id="testBanner" style="display:none;margin-top:10px;padding:16px;border-radius:12px;background:#000;color:#fff;border:3px solid #fff;font-size:1.5em;font-weight:700;line-height:1.3;text-align:center"></div>
-    <div id="testOut" style="margin-top:10px"></div>
-    <details style="margin-top:8px"><summary>About this test</summary><p class="note">Pick one thing, tap Start and follow the screen. It listens only. The start button is the START end of the kill switch, so it isn't in this list: pressing it cranks the engine.</p></details>
-  </div>
-  <div class="card">
-    <h2>Guided test</h2>
-    <p class="note" style="margin:0 0 10px">The page tells you through your headset what to press, counts down, and stamps that moment in the log, so the log shows which messages change right after. The step is also shown large on screen.</p>
-    <div id="gFull">
-    <button class="pri big" id="gRide" disabled>Start riding steps</button>
-    <p class="note">Turn signals, high beam and high beam flash, twice through, about 4 minutes. Tap it before you set off. Only do a step when it's safe; skipping one is fine.</p>
-    <button class="big" id="gPark" disabled style="margin-top:12px">Start stopped steps</button>
-    <p class="note">Horn, hazards, brake lights, fog lights, the menu joystick and other buttons, about 7 minutes. Only with the bike stopped, on its stand, ignition on. It stops by itself if the bike starts moving.</p>
-    </div>
-    <h2 style="margin-top:16px">Test one thing</h2>
-    <div class="row"><select id="gOne" aria-label="Thing to test"></select><button id="gOneBtn" disabled>Test this one</button></div>
-    <p class="note">10 quiet seconds, then one step, then a few quiet seconds, about half a minute. Everything except cruise control can be done on the stand. Cruise control is riding only.</p>
-  </div>
-  <div class="card">
     <h2>Fault codes</h2>
     <p class="note">Reads the stored fault codes from the engine computer, the chassis computer and the ABS, with what each one means and whether it is active now. Reading only asks. After a read, a computer that has codes gets its own Clear button, and nothing is cleared until you confirm it. Ignition on, kill switch on RUN, engine off. The ABS part can take 15 seconds.</p>
     <div class="row" style="margin-top:10px"><button class="pri" id="codesBtn" disabled>Read fault codes</button><button class="shareLog">Share log</button></div>
@@ -236,22 +215,57 @@ button.big{min-height:64px;font-size:18px;width:100%}
     </div>
   </div>
   <div class="card">
-    <h2>Engine computer check</h2>
-    <p class="note">Asks the engine computer for its details and any stored fault codes, the same way TigerTool does. It only asks questions: it never clears codes, changes settings or unlocks anything. Ignition on; the engine can be off.</p>
-    <div class="row" style="margin-top:10px"><button class="pri" id="diagBtn" disabled>Read details and fault codes</button><button class="shareLog">Share log</button></div>
+    <h2>Engine computer details</h2>
+    <p class="note">Reads the engine computer's VIN, tune and software details, the way TigerTool does. It only asks questions. For fault codes, use the Fault codes card. Ignition on; the engine can be off.</p>
+    <div class="row" style="margin-top:10px"><button class="pri" id="diagBtn" disabled>Read engine details</button><button class="shareLog">Share log</button></div>
     <div id="diagOut" style="margin-top:10px"></div>
   </div>
   <div class="card">
     <h2>More checks, one at a time</h2>
-    <p class="note">Each button asks one thing and only reads. Nothing here clears codes, bleeds the ABS or changes a setting.</p>
+    <p class="note">Each button asks one thing and only reads. Nothing here clears codes or changes a setting.</p>
     <div class="row" style="margin-top:10px"><button id="ffBtn" disabled>Freeze frame</button><button id="o2Btn" disabled>Oxygen sensor</button></div>
-    <div class="row" style="margin-top:8px"><button id="tbBtn" disabled>Throttle balance</button><button id="absBtn" disabled>ABS fault codes</button></div>
-    <div class="row" style="margin-top:8px"><button id="dashBtn" disabled>Dash details</button><button id="rollBtn" disabled>Find the bike's computers</button></div>
+    <div class="row" style="margin-top:8px"><button id="tbBtn" disabled>Throttle balance</button><button id="dashBtn" disabled>Dash details</button></div>
     <div class="row" style="margin-top:8px"><button class="shareLog pri">Share log</button></div>
     <p class="note"><b>Freeze frame:</b> the engine readings saved when a fault code was stored. Ignition on. <b>Oxygen sensor:</b> engine idling and warm. <b>Throttle balance:</b> engine idling; it reads each cylinder's intake pressure for a minute, tap again to stop. <b>ABS fault codes:</b> ignition on; the ABS uses an older link that your scanner may not reach. <b>Dash details:</b> ignition on; asks the dash for its serial, odometer and service data. TigerTool unlocks the dash before reading these and this page doesn't, so some may come back locked. <b>Find the bike's computers:</b> ignition on; asks every 29-bit address in turn for its VIN and serial (read items only) and lists each computer that answers. Takes about a minute. It's how to find out whether the chassis computer, which runs the switches, lights, suspension and tyre sensors, answers at the plug.</p>
     <div id="moreOut" style="margin-top:10px"></div>
   </div>
   <div class="card">
+    <h2>Switch test</h2>
+    <div class="row"><select id="testAct" aria-label="Which test"></select><button id="testBtn" class="pri" disabled>Start</button><button class="shareLog">Share log</button></div>
+    <label style="display:none"><input type="checkbox" id="showKnown">Show tests for things already found</label>
+    <div id="testBanner" style="display:none;margin-top:10px;padding:16px;border-radius:12px;background:#000;color:#fff;border:3px solid #fff;font-size:1.5em;font-weight:700;line-height:1.3;text-align:center"></div>
+    <div id="testOut" style="margin-top:10px"></div>
+    <div class="row" style="margin-top:12px"><button id="rideWatchBtn" disabled>Ride watch (suspension)</button></div>
+    <p class="note"><b>Ride watch:</b> for the automatic preload. To catch the preload calibration (the adjuster runs through its whole range): connect the scanner, tap Ride watch with the ignition still off, then switch the ignition on, don't start the engine, keep the bike still, and wait until the suspension light stops flashing. It keeps asking until the chassis computer answers. To catch it adjusting on a ride, carry on: start the engine and ride. It reads the chassis computer's on/off block (between every other question, so the preload motor shows) and one item from each of its other ranges over and over for up to 30 minutes, logging every change, with nothing to tap while riding. The phone has to stay unlocked with the screen on and this page showing, or it pauses the page. It replaces the normal bus logging for that ride. Tap Stop watching when you're parked again, then Share log.</p>
+    <details style="margin-top:8px"><summary>About this test</summary><p class="note">Pick one thing, tap Start and follow the screen. It listens only. The start button is the START end of the kill switch, so it isn't in this list: pressing it cranks the engine.</p></details>
+  </div>
+  <details class="card" id="oldTests">
+    <summary><b>Old tests</b> (things already found; still runnable)</summary>
+    <div style="margin-top:10px">
+      <h2>Already-found switch tests</h2>
+      <div class="row"><select id="oldAct" aria-label="Which old test"></select><button id="oldBtn" disabled>Start</button><button class="shareLog">Share log</button></div>
+      <p class="note">The steps show full screen, the same as the Switch test at the top of this tab.</p>
+    </div>
+    <div style="margin-top:14px">
+      <h2>Find the bike's computers</h2>
+      <div class="row"><button id="rollBtn" disabled>Find the bike's computers</button></div>
+      <div id="rollOut" style="margin-top:10px"></div>
+    </div>
+
+    <div style="margin-top:14px">
+    <h2>Guided test</h2>
+    <p class="note" style="margin:0 0 10px">The page tells you through your headset what to press, counts down, and stamps that moment in the log, so the log shows which messages change right after. The step is also shown large on screen.</p>
+    <div id="gFull">
+    <button class="pri big" id="gRide" disabled>Start riding steps</button>
+    <p class="note">Turn signals, high beam and high beam flash, twice through, about 4 minutes. Tap it before you set off. Only do a step when it's safe; skipping one is fine.</p>
+    <button class="big" id="gPark" disabled style="margin-top:12px">Start stopped steps</button>
+    <p class="note">Horn, hazards, brake lights, fog lights, the menu joystick and other buttons, about 7 minutes. Only with the bike stopped, on its stand, ignition on. It stops by itself if the bike starts moving.</p>
+    </div>
+    <h2 style="margin-top:16px">Test one thing</h2>
+    <div class="row"><select id="gOne" aria-label="Thing to test"></select><button id="gOneBtn" disabled>Test this one</button></div>
+    <p class="note">10 quiet seconds, then one step, then a few quiet seconds, about half a minute. Everything except cruise control can be done on the stand. Cruise control is riding only.</p>
+  </div>
+    <div style="margin-top:14px">
     <h2>Item scan</h2>
     <p class="note">Asks the engine computer, or the computer at C7 that Find the bike's computers turned up, for each of Triumph's own read items in turn and lists every one that answers, with its raw bytes. Read questions only, one at a time; nothing is changed. Ignition on, engine off or idling. 01xx and 02xx take about two minutes.</p>
     <div class="row" style="margin-top:10px">
@@ -259,13 +273,11 @@ button.big{min-height:64px;font-size:18px;width:100%}
       <input id="scanHi" maxlength="2" size="3" placeholder="e.g. 40" aria-label="First two digits of the range" style="width:4em">
       <select id="scanWho" aria-label="Which computer"><option value="ecu">Engine computer</option><option value="C7">Chassis computer (C7)</option></select>
     </div>
-    <div class="row" style="margin-top:8px"><button id="scanBtn" disabled>Start the scan</button><button id="watchBtn" disabled>Watch what answered</button><label style="display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="watchFast"> Fast: chassis on/off block only</label><button class="shareLog pri">Share log</button></div>
-    <div class="row" style="margin-top:12px"><button id="rideWatchBtn" disabled>Ride watch (suspension)</button></div>
-    <p class="note"><b>Ride watch:</b> for the automatic preload. To catch the preload calibration (the adjuster runs through its whole range): connect the scanner, tap Ride watch with the ignition still off, then switch the ignition on, don't start the engine, keep the bike still, and wait until the suspension light stops flashing. It keeps asking until the chassis computer answers. To catch it adjusting on a ride, carry on: start the engine and ride. It reads the chassis computer's on/off block (between every other question, so the preload motor shows) and one item from each of its other ranges over and over for up to 30 minutes, logging every change, with nothing to tap while riding. The phone has to stay unlocked with the screen on and this page showing, or it pauses the page. It replaces the normal bus logging for that ride. Tap Stop watching when you're parked again, then Share log.</p>
+    <div class="row" style="margin-top:8px"><button id="scanBtn" disabled>Start the scan</button><button id="watchBtn" disabled>Watch what answered</button><label style="display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="watchFast"> Fast: chassis on/off block only</label></div>
     <p class="note"><b>Watch what answered:</b> after a scan, reads the items that answered in the last scan (kept on this phone) over and over until you tap Stop watching, and puts the ones that change at the top. Read questions only. Do one thing per run: start it, wait ten seconds, do the one thing (for example push the back down and hold it), then tap Stop watching. A full round takes about 6 seconds, so hold the action at least 8 seconds. <b>Fast</b> reads only the chassis computer's E000 block, which holds all 52 on/off states, several times a second, so short presses and flashing lamps show up.</p>
     <div id="scanOut" style="margin-top:10px"></div>
   </div>
-  <div class="card">
+    <div style="margin-top:14px">
     <h2>Tyre pressures</h2>
     <p class="note">Watches every message range in turn, so the log catches the tyre pressures wherever your bike sends them. Listening only, nothing is sent. The sensors wake once the wheels turn, so start it before you ride and leave it running.</p>
     <div class="row" style="margin-top:10px"><button id="tpmsBtn" disabled>Listen for tyre pressures</button></div>
@@ -280,6 +292,8 @@ button.big{min-height:64px;font-size:18px;width:100%}
     <div class="row" style="margin-top:8px"><button id="tyreBtn">Note the dash readings</button></div>
     <div id="tyreOut" style="margin-top:10px"></div>
   </div>
+
+  </details>
 </section>
 
 <section class="tab" id="tab-more">
@@ -1380,7 +1394,7 @@ function render() {
 setInterval(render, 250);
 
 function enable(on) {
-  for (const id of ['startBtn', 'obdBtn', 'codesBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'absBtn', 'dashBtn', 'rollBtn', 'scanBtn', 'testBtn', 'rideWatchBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
+  for (const id of ['startBtn', 'obdBtn', 'codesBtn', 'diagBtn', 'ffBtn', 'o2Btn', 'tbBtn', 'dashBtn', 'rollBtn', 'oldBtn', 'scanBtn', 'testBtn', 'rideWatchBtn', 'tpmsBtn', 'baseBtn', 'markBtn', 'gRide', 'gPark', 'gOneBtn']) $(id).disabled = !on;
   try { $('watchBtn').disabled = !on || !SCAN.last?.to; } catch (e) {}
   $('sendBtn').disabled = !on;
   $('connectBtn').textContent = S.tr ? 'Disconnect' : 'Connect';
@@ -1790,13 +1804,7 @@ $('diagBtn').onclick = async () => {
     if (cal) add('Calibration (tune) ID', cal);
     const nm = await std([0x09, 0x0A], d => ascii(d.slice(2)));
     if (nm) add('Engine computer name', nm);
-    const mil = await std([0x01, 0x01], d => d.length >= 2 ? {on: !!(d[1] & 0x80), n: d[1] & 0x7F} : null);
-    if (mil) add('Engine warning lamp', `${mil.on ? 'On' : 'Off'}, ${mil.n} stored code${mil.n === 1 ? '' : 's'}`);
-    const list = d => { const out = []; for (let i = 1; i + 1 < d.length; i += 2) if (d[i] || d[i + 1]) out.push(obdCode(d[i], d[i + 1])); return out; };
-    const stored = await std([0x03], list), pending = await std([0x07], list);
-    if (stored) add('Stored fault codes', stored.length ? stored.join(', ') : 'None');
-    if (pending) add('Pending fault codes', pending.length ? pending.join(', ') : 'None');
-    logLine(`# DIAG standard: VIN ${vin || '?'}; calibration ${cal || '?'}; lamp ${mil ? (mil.on ? 'on' : 'off') + ', ' + mil.n : '?'}; stored ${stored ? stored.join(' ') || 'none' : '?'}; pending ${pending ? pending.join(' ') || 'none' : '?'}`);
+    logLine(`# DIAG standard: VIN ${vin || '?'}; calibration ${cal || '?'} (fault codes are on the Fault codes card)`);
     const volts = await elm.voltage();
     if (volts) add('Battery (measured at the scanner)', volts);
     // then the maker's own items (UDS 22 and 19): first with the scanner's auto-formatting, then TigerTool's way
@@ -1810,19 +1818,8 @@ $('diagBtn').onclick = async () => {
       }
       return got;
     };
-    const codes19 = async ask => {
-      let count = null; const codes = [];
-      const c = await ask('0108'); if (c && c.data && c.data.length >= 5) count = (c.data[3] << 8) | c.data[4];
-      const r = await ask('0208');
-      if (r && r.data) for (let i = 2; i + 3 < r.data.length; i += 4) codes.push(dtcText(r.data[i], r.data[i + 1], r.data[i + 2]));
-      else if (r && r.neg != null) logLine(`# DIAG fault codes: refused (${hex(r.neg)} ${NRC[r.neg] || ''})`);
-      if (!c?.data && !r?.data && r?.neg == null) { logLine('# DIAG maker\'s fault code list: no answer'); return; }
-      add('Stored fault codes (maker\'s list)', codes.length ? codes.join(', ') : (count === 0 ? 'None' : count != null ? `${count} (the list didn't come back)` : 'No answer'));
-      logLine(`# DIAG fault codes (maker's list): count ${count ?? '?'}; ${codes.length ? codes.join(' ') : 'none listed'}`);
-    };
     let any = await items(async did => { try { const r = await elm.diagAsk([0x22, did >> 8, did & 255]); return r && r.data ? {data: r.data.slice(2)} : r; } catch (e) { return null; } });
-    if (any) await codes19(async sub => { try { return await elm.diagAsk([0x19, parseInt(sub.slice(0, 2), 16), parseInt(sub.slice(2), 16)]); } catch (e) { return null; } });
-    else {
+    if (!any) {
       logLine('# DIAG the maker\'s items got no answer that way; trying TigerTool\'s way (length byte written by hand, to D5 first)');
       let who = null;
       try {
@@ -1831,11 +1828,10 @@ $('diagBtn').onclick = async () => {
         if (who) {
           logLine('# DIAG TigerTool\'s way answered by ' + who);
           any = await items(async did => { const r = await elm.scanAsk(did); return r.pos ? {data: r.pos} : r; });
-          await codes19(async sub => elm.rawAsk('0319' + sub));
         } else logLine('# DIAG TigerTool\'s way: no answer either');
       } finally { try { await elm.scanClose(); } catch (e) {} }
     }
-    if (!any && !vin && !mil && !stored) add('Engine computer', 'No answer. Check the ignition is on and the kill switch is on RUN.');
+    if (!any && !vin) add('Engine computer', 'No answer. Check the ignition is on and the kill switch is on RUN.');
   } catch (e) { add('Problem', errText(e)); logLine('# DIAG problem: ' + errText(e)); }
   finally {
     try { await elm.diagClose(); } catch (e) {}
@@ -1846,15 +1842,15 @@ $('diagBtn').onclick = async () => {
 // ---- More checks: each one opens, asks its read questions, and puts the scanner back ----
 const MORE = {busy: false, tbStop: false};
 function moreShow(title, rows, note) {
-  $('moreOut').innerHTML = `<p class="note"><b>${esc(title)}</b></p>` + (rows.length ? '<table><tbody>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
+  $(MORE.out || 'moreOut').innerHTML = `<p class="note"><b>${esc(title)}</b></p>` + (rows.length ? '<table><tbody>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</tbody></table>' : '') + (note ? `<p class="note">${esc(note)}</p>` : '');
 }
-function moreButtons(on) { for (const id of ['codesBtn', 'ffBtn', 'o2Btn', 'absBtn', 'dashBtn', 'rollBtn', 'diagBtn', 'scanBtn', 'testBtn', 'rideWatchBtn']) $(id).disabled = !on || !S.elm; $('tbBtn').disabled = !S.elm || (!on && !MORE.tb); }
+function moreButtons(on) { for (const id of ['codesBtn', 'ffBtn', 'o2Btn', 'dashBtn', 'rollBtn', 'oldBtn', 'diagBtn', 'scanBtn', 'testBtn', 'rideWatchBtn']) $(id).disabled = !on || !S.elm; $('tbBtn').disabled = !S.elm || (!on && !MORE.tb); }
 async function moreRun(name, fn) {
   if (!S.elm || MORE.busy) return;
   await stopAll(); MORE.busy = true; moreButtons(false);
   logLine(`# CHECK START: ${name}${/^Clear /.test(name) ? ', confirmed on the page' : ' (read only)'}`);
   try { await fn(S.elm); } catch (e) { moreShow(name, [], 'Problem: ' + errText(e)); logLine(`# CHECK problem: ${errText(e)}`); }
-  finally { logLine(`# CHECK END: ${name}`); MORE.busy = false; moreButtons(true); }
+  finally { logLine(`# CHECK END: ${name}`); MORE.busy = false; MORE.out = null; moreButtons(true); }
 }
 const pidVal = {
   0x04: ['Engine load', d => (d[0] * 100 / 255).toFixed(0) + ' %'],
@@ -1926,29 +1922,7 @@ $('tbBtn').onclick = async () => {
   });
   MORE.tb = false; $('tbBtn').textContent = 'Throttle balance'; moreButtons(true);
 };
-$('absBtn').onclick = () => moreRun('ABS fault codes', async elm => {
-  moreShow('ABS fault codes', [], 'Waking the ABS over the older link. This can take up to 15 seconds…');
-  const r = await elm.absCodes();
-  for (const t of elm.absTrace || []) logLine('# CHECK abs ' + t);
-  const b = r.bytes;
-  if (!b.length) {
-    const why = r.lines.join(' ');
-    moreShow('ABS fault codes', [['ABS unit', /UNABLE|BUS INIT|ERROR|NO DATA|did not answer/i.test(why) || !why ? 'No answer' : why]], 'The ABS didn\'t answer over the older link. Your scanner, or the plug on your bike, may not carry that link. The log has the reply.');
-    return;
-  }
-  if (b[0] === 0x7F) { moreShow('ABS fault codes', [['ABS unit', 'Answered, but refused the question (' + hex(b[2] ?? 0) + ')']], ''); return; }
-  const rows = [['ABS unit reply (13 40 FF)', b.map(x => hex(x)).join(' ')]];
-  const decode = x => { if (x[0] !== 0x53) return null; const n = x[1] ?? 0, codes = []; for (let i = 2; i + 1 < x.length && codes.length < n; i += 2) codes.push(obdCode(x[i], x[i + 1])); return {n, codes}; };
-  // Kevin's bike, Jan 1: 13 40 FF -> 53 01 (one code stored), 13 40 00 -> 53 56 82 (the codes, two bytes each, no count)
-  const listCodes = x => { if (x[0] !== 0x53) return null; const codes = []; for (let i = 1; i + 1 < x.length; i += 2) if (x[i] || x[i + 1]) codes.push(obdCode(x[i], x[i + 1])); return codes; };
-  const ABS_TEXT = {C1681: 'ABS computer internal error', C1682: 'lost contact with the engine computer over CAN', C1683: 'lost contact with the dash over CAN'};
-  const lc = r.list && r.list.length ? listCodes(r.list) : null, f = decode(b);
-  const l = f && lc ? {n: f.n, codes: lc.map(c => ABS_TEXT[c] ? `${c} (${ABS_TEXT[c]})` : c)} : null;
-  if (r.list && r.list.length) rows.push(['Code list reply (13 40 00)', r.list.map(x => hex(x)).join(' ')]);
-  const d = l || f;
-  if (d) rows.unshift(['Stored ABS codes', d.n === 0 ? 'None' : d.codes.join(', ') || d.n + ' (list not readable)']);
-  moreShow('ABS fault codes', rows, d ? (d.n ? 'Shown in the standard letter-and-number form; your ABS manual may list them differently. Nothing was cleared.' : 'Nothing was cleared.') : 'The ABS answered in a form I haven\'t decoded yet. Save the log and send it to me.');
-});
+
 // ---- Fault codes: engine (OBD 01 01, 03, 07), chassis computer (UDS 19 01 08 / 19 02 08 at C7), ABS (K-line 13 40 FF / 13 40 00) ----
 // Reading only asks. Clearing (Kevin picked all three, 2 Jan 2027) runs only from each computer's own confirm step.
 function codesShow(rows, note) {
@@ -2039,6 +2013,7 @@ $('absClearYes').onclick = () => moreRun('Clear ABS codes', async elm => {
 // ---- Roll call: every 29-bit address is asked for its VIN (22 F190) and serial (22 F18C), read items only ----
 const KNOWN_ADDR = {D5: 'engine computer', D6: 'engine computer (answers here on your bike)', C1: 'dash (instruments)', C7: 'chassis computer with the suspension software (TSAS)'};
 $('rollBtn').onclick = () => moreRun('Find the bike\'s computers', async elm => {
+  MORE.out = 'rollOut';
   const found = [];
   moreShow('Find the bike\'s computers', [], 'Asking every address in turn (read only). About a minute…');
   await elm.clearFilters();
@@ -2092,7 +2067,7 @@ $('scanBtn').onclick = async () => {
   // the range finder asks xx00 to xx03 and xxFF for every first byte, so a range with items shows up without asking all 65,536
   const dids = rng === 'probe' ? Array.from({length: 256}, (_, hi) => [0, 1, 2, 3, 0xFF].map(lo => (hi << 8) | lo)).flat() : starts.flatMap(hi => Array.from({length: 256}, (_, lo) => (hi << 8) | lo));
   await stopAll(); SCAN.on = true; SCAN.stop = false; MORE.busy = true; SCAN.alive = null;
-  for (const id of ['codesBtn', 'ffBtn', 'o2Btn', 'absBtn', 'diagBtn', 'tbBtn']) $(id).disabled = true;
+  for (const id of ['codesBtn', 'ffBtn', 'o2Btn', 'diagBtn', 'tbBtn']) $(id).disabled = true;
   $('scanBtn').textContent = 'Stop the scan'; $('scanBtn').disabled = false;
   const out = $('scanOut'), found = [], negs = {}; let asked = 0, silent = 0, who = null;
   const show = msg => { out.innerHTML = `<p class="note">${esc(msg)}</p>` + (found.length ? '<table><tbody>' + found.map(f => `<tr><td>${esc(hex(f.did, 4))}</td><td style="font-family:ui-monospace,Menlo,monospace">${esc(f.bytes.map(x => hex(x)).join(' ') || '(empty)')}</td></tr>`).join('') + '</tbody></table>' : ''); };
@@ -2203,6 +2178,14 @@ function fillTestLists() {
 // Test one thing steps still to find (the rest were found in December or on 1 Jan)
 const ONE_TO_FIND = [];
 $('showKnown').onchange = fillTestLists;
+// Old tests: the switch tests for things already found, started through the Switch test card so the steps show there
+$('oldAct').innerHTML = TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+$('oldBtn').onclick = () => {
+  if (IW.on) { IW.stop = true; return; }
+  if (!$('showKnown').checked) { $('showKnown').checked = true; fillTestLists(); }
+  $('testAct').value = $('oldAct').value; $('testBtn').click();
+  if ($('testBanner').style.display !== 'none') try { $('testBanner').scrollIntoView({block: 'start', behavior: 'smooth'}); } catch (e) {} // chassis tests show their steps in the Switch test card
+};
 fillTestLists();
 function speak(t) { try { if (window.speechSynthesis && window.SpeechSynthesisUtterance) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)); } } catch (e) {} }
 $('rideWatchBtn').onclick = () => { if (IW.on) { IW.stop = true; return; } watchRun({to: 'C7', fast: false, dids: WIDE_DIDS.slice(1).flatMap(d => [0xE000, d]), maxMs: 1800000}); }; // the on/off block (motor outputs) is read between every other item
