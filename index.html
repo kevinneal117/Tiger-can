@@ -1019,7 +1019,7 @@ class DemoTransport {
       [0x2F0, [this.mode || 0x22, 0, cnt, 0]],
       [0x500, [0, 6 + Math.floor(t / 30) % 2, 0, 0, cnt, 1, 0, 1]],
       [0x501, [0, 0, 0, 0xD7, 0x09, 0, 0xFF, 0xFF]],
-      [0x567, [0x55, 0x55, this.cancel ? 0x59 : 0x55, 0x95, 0x0A, 0, 0xEB, 0x08]],
+      [0x567, [(this.horn ? 0x56 : 0x55) ^ (this.fogBtn ? 0xC0 : 0), 0x55, this.cancel ? 0x59 : 0x55, 0x95, 0x0A, 0, 0xEB, 0x08]],
       ...(() => { const w = v => [v & 255, v >> 8], ay = 2048 + (this.upright ? 5 : -78), az = 2048 + (this.upright ? 390 : 379); return [[0x276, [...w(2063), ...w(ay), ...w(az), cnt & 15, 0]], [0x274, [...w(32768), 0, 0, 0, 0, cnt & 15, 0]]]; })(),
       ...(Math.floor(t * 25) % 25 === 0 ? [[0x600, [Math.floor(t) % 2 ? 0x10 : 0x00, 0x8C, 0x3C, 0x00, 0, 0, 0, 0]]] : []),
     ];
@@ -1484,6 +1484,9 @@ const ONE_ONLY_STEPS = [
   // the dash shows the seat heat symbol, so the seat level should be broadcast like the grips; the chassis computer's blocks showed nothing (1 Jan 2027)
   // the cancel press is a left switch cube button, so watch the bike messages (567 is the cube); left indicator on, then cancel, twice
   {name: 'Indicator cancel', kind: 'once', watch: 'cube', steps: [['on 1', 'Switch the left indicator on and leave it flashing'], ['cancel 1', 'Press the indicator cancel once'], ['on 2', 'Switch the left indicator on again'], ['cancel 2', 'Press the indicator cancel once']].map(([nm, go]) => ({name: `Indicator ${nm}`, kind: 'once', go, end: 'Hands off'}))},
+  // Kevin, 2 Jan 2027: the horn and fog light buttons themselves never showed; a published map puts them in the switch cube, 567 byte 0 (horn bits 0-1, fog bits 6-7). Watch 567 alone, one press per step
+  {name: 'Horn button', kind: 'once', watch: 'cube', steps: [1, 2].map(n => ({name: `Horn press ${n}`, kind: 'once', go: n === 1 ? 'Kill switch on RUN. Give the horn button one short tap' : 'Give the horn button one more short tap', end: 'Hands off'}))},
+  {name: 'Fog light button', kind: 'once', watch: 'cube', steps: [1, 2].map(n => ({name: `Fog press ${n}`, kind: 'once', go: n === 1 ? 'Kill switch on RUN. Press the fog light button once' : 'Press the fog light button once more', end: 'Hands off'}))},
   {name: 'Heated seat levels', kind: 'once', watch: 'fogcap', steps: [['high', 'Press the heated seat button once, for high'], ['low', 'Press it once more, for low'], ['off', 'Turn the seat heat off']].map(([lv, go]) => ({name: `Seat ${lv}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Heated grips levels', kind: 'once', watch: 'fogcap', steps: [['low', 'Turn the heated grips on, to low'], ['medium', 'Turn the heated grips up one level, to medium'], ['high', 'Turn the heated grips up one level, to high'], ['off', 'Turn the heated grips off']].map(([lv, go]) => ({name: `Grips ${lv}`, kind: 'once', go, end: 'Hands off', show: [0x501, 4]}))},
   {name: 'Damping mode', kind: 'once', watch: 'fogcap', steps: [1, 2].map(n => ({name: `Damping change ${n} (${n === 1 ? 'one step' : 'back'})`, kind: 'once', go: n === 1 ? 'On the dash, move the suspension damping one step either way (it has 9 steps)' : 'Change the damping back to where it was', end: 'Hands off'}))},
@@ -1962,6 +1965,8 @@ const TEST_ACTS = [ // [key, name, do it, undo it, seconds, already known from t
   ['joyin', 'Joystick press', 'Press and hold the joystick in (the middle)', 'Let go of the joystick', 10, 1, 'e4', 'Stay on the main dash screen and keep still'],
   ['damping', 'Damping', '', '', 0, 1, 'bus', '', [], 'Damping mode'],
   ['cancel', 'Indicator cancel', '', '', 0, 1, 'bus', '', [], 'Indicator cancel'],
+  ['hornbtn', 'Horn button (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Horn button'],
+  ['fogbtn', 'Fog light button (kill switch on RUN)', '', '', 0, 0, 'bus', '', [], 'Fog light button'],
   ['cancelc7', 'Indicator cancel, chassis computer', 'Press the indicator cancel button once', 'Leave it', 8, 1, '', 'Switch the left indicator on now and leave it flashing', [0xE00A, 0xE00B]],
   ['seat', 'Heated seat levels', '', '', 0, 1, 'bus', '', [], 'Heated seat levels'],
   ['seatc7', 'Heated seat, chassis computer', 'Press the heated seat button once', 'Turn the seat heat off', 12, 1, 'wide', 'Check the seat heat is off, then keep still', []],
@@ -2004,7 +2009,7 @@ function fillTestLists() {
   const all = $('showKnown').checked, keep = [$('testAct').value, $('gOne').value];
   $('testAct').innerHTML = '<optgroup label="To find">' + TEST_ACTS.filter(a => !a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>' + (all ? '<optgroup label="Already found">' + TEST_ACTS.filter(a => a[5]).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('') + '</optgroup>' : '');
   const one = [...RIDING_STEPS, ...STOPPED_STEPS, ...ONE_ONLY_STEPS].filter(st => all || ONE_TO_FIND.includes(st.name));
-  const eng = st => /^Cruise (Set|Reset) button$/.test(st.name); // silent with the engine off (1 Jan 2027 logs)
+  const eng = st => /^(Cruise (Set|Reset) button|Horn button|Fog light button)$/.test(st.name); // silent with the engine off (1 Jan 2027 logs)
   $('gOne').innerHTML = [['Stopped, on the stand', one.filter(st => !st.ride && !eng(st))], ['Kill switch on RUN, on the stand', one.filter(eng)], ['Needs the bike moving', one.filter(st => st.ride)]].filter(([, l]) => l.length).map(([g, list]) => `<optgroup label="${g}">` + list.map(st => `<option value="${esc(st.name)}">${esc(st.name)}${st.ride ? ' (riding only)' : ''}</option>`).join('') + '</optgroup>').join('');
   if ([...$('testAct').options].some(o => o.value === keep[0])) $('testAct').value = keep[0];
   if ([...$('gOne').options].some(o => o.value === keep[1])) $('gOne').value = keep[1];
