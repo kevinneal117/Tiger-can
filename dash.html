@@ -115,7 +115,13 @@ body.shift .arc .seg.on{fill:var(--accent);animation:blink .16s steps(2) infinit
 #pages{position:relative;height:100%;min-height:0;overflow:hidden}
 #pages>section{position:absolute;inset:0;visibility:hidden}
 #pages>section.cur{visibility:visible}
-#app.split-left #pages{order:2}
+#pw{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100%;min-height:0}
+#app.split-left #pw{order:2}
+#pages{touch-action:pan-y}
+#pgbar{display:flex;justify-content:center;gap:4px;padding:4px 6px calc(4px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+#pgbar button{flex:0 1 auto;min-height:34px;padding:0 12px;border:0;border-radius:17px;background:none;color:var(--dim);font-size:15px;font-weight:600}
+#pgbar button.on{background:var(--ink);color:var(--bg)}
+#dots{display:none}
 #dots{position:absolute;left:50%;bottom:max(4px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;z-index:3;pointer-events:none}
 #dots i{width:8px;height:8px;border-radius:4px;background:var(--line)}
 #dots i.on{background:var(--ink)}
@@ -176,6 +182,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
 </head>
 <body>
 <div id="app">
+ <div id="pw">
  <div id="pages">
   <section class="dash cur" id="dash" data-name="riding">
     <div class="top">
@@ -220,7 +227,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
   </section>
   <section class="pg" data-name="suspension" id="pg-suspension">
     <header><b>Suspension</b><span class="pclock">--:--</span></header>
-    <div class="grid"><div class="rd" id="r-tpf"><span>Front tyre</span><b><i id="v-tpf">--</i><em id="u-tpf">psi</em></b><small id="s-tpf"></small></div><div class="rd" id="r-tpr"><span>Rear tyre</span><b><i id="v-tpr">--</i><em id="u-tpr">psi</em></b><small id="s-tpr"></small></div><div class="rd" id="r-rh"><span>Rear ride height</span><b><i id="v-rh">--</i><em id="u-rh"></em></b><small id="s-rh"></small></div><div class="rd" id="r-pre"><span>Preload motor</span><b><i id="v-pre">--</i><em id="u-pre"></em></b><small id="s-pre"></small></div><div class="rd" id="r-lean"><span>Lean now</span><b><i id="v-lean">--</i><em id="u-lean">°</em></b><small id="s-lean"></small></div><div class="rd" id="r-lml"><span>Most lean left</span><b><i id="v-lml">--</i><em id="u-lml">°</em></b><small id="s-lml"></small></div><div class="rd" id="r-lmr"><span>Most lean right</span><b><i id="v-lmr">--</i><em id="u-lmr">°</em></b><small id="s-lmr"></small></div><div class="rd" id="r-damp2"><span>Damping</span><b><i id="v-damp2">--</i><em id="u-damp2"></em></b><small id="s-damp2"></small></div></div>
+    <div class="grid"><div class="rd" id="r-tpf"><span>Front tyre</span><b><i id="v-tpf">--</i><em id="u-tpf">psi</em></b><small id="s-tpf"></small></div><div class="rd" id="r-tpr"><span>Rear tyre</span><b><i id="v-tpr">--</i><em id="u-tpr">psi</em></b><small id="s-tpr"></small></div><div class="rd" id="r-ttf"><span>Front tyre temp</span><b><i id="v-ttf">--</i><em id="u-ttf">°F</em></b><small id="s-ttf"></small></div><div class="rd" id="r-ttr"><span>Rear tyre temp</span><b><i id="v-ttr">--</i><em id="u-ttr">°F</em></b><small id="s-ttr"></small></div><div class="rd" id="r-rh"><span>Rear ride height</span><b><i id="v-rh">--</i><em id="u-rh"></em></b><small id="s-rh"></small></div><div class="rd" id="r-pre"><span>Preload motor</span><b><i id="v-pre">--</i><em id="u-pre"></em></b><small id="s-pre"></small></div><div class="rd" id="r-lean"><span>Lean now</span><b><i id="v-lean">--</i><em id="u-lean">°</em></b><small id="s-lean"></small></div><div class="rd" id="r-lml"><span>Most lean left</span><b><i id="v-lml">--</i><em id="u-lml">°</em></b><small id="s-lml"></small></div><div class="rd" id="r-lmr"><span>Most lean right</span><b><i id="v-lmr">--</i><em id="u-lmr">°</em></b><small id="s-lmr"></small></div><div class="rd" id="r-damp2"><span>Damping</span><b><i id="v-damp2">--</i><em id="u-damp2"></em></b><small id="s-damp2"></small></div></div>
   </section>
   <section class="pg" data-name="engine" id="pg-engine">
     <header><b>Engine</b><span class="pclock">--:--</span></header>
@@ -235,6 +242,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
     <div class="perf"><div class="grid"><div class="rd" id="r-p1"><span>0-60 mph</span><b><i id="v-p1">--</i><em id="u-p1">s</em></b><small id="s-p1"></small></div><div class="rd" id="r-p2"><span>0-100 mph</span><b><i id="v-p2">--</i><em id="u-p2">s</em></b><small id="s-p2"></small></div><div class="rd" id="r-p3"><span>60-100 mph</span><b><i id="v-p3">--</i><em id="u-p3">s</em></b><small id="s-p3"></small></div><div class="rd" id="r-p4"><span>0-30 mph</span><b><i id="v-p4">--</i><em id="u-p4">s</em></b><small id="s-p4"></small></div><div class="rd" id="r-p5"><span>1/8 mile</span><b><i id="v-p5">--</i><em id="u-p5">s</em></b><small id="s-p5"></small></div><div class="rd" id="r-p6"><span>1/4 mile</span><b><i id="v-p6">--</i><em id="u-p6">s</em></b><small id="s-p6"></small></div></div><div class="chartBox"><span><b id="perfState">Ready: stop, then pull away</b> · g forward (white) and sideways (orange)</span><canvas id="gChart"></canvas></div></div>
   </section>
   <div id="dots"></div>
+ </div>
+ <nav id="pgbar" aria-label="Dash pages"></nav>
  </div>
   <aside id="nav">
     <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/><path d="M50 14 61 50 50 86 39 50z"/></svg>
@@ -755,19 +764,24 @@ function draw() {
 setInterval(draw, 100);
 
 /* ---------- pages ---------- */
-const PAGES = [...document.querySelectorAll('#pages > section')];
+const PAGES = [...document.querySelectorAll('#pages > section')], PAGE_LABEL = {riding: 'Riding', suspension: 'Suspension', engine: 'Engine', trip: 'Trip', performance: 'Performance'};
+$('pgbar').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { e.stopPropagation(); goPage(+b.dataset.i); } });
 let pageNow = Math.max(0, Math.min(PAGES.length - 1, +store.get('tigerdash.page', 0) || 0));
 function pageName() { return PAGES[pageNow].dataset.name; }
 function goPage(i) {
   pageNow = (i + PAGES.length) % PAGES.length;
   PAGES.forEach((p, j) => p.classList.toggle('cur', j === pageNow));
   $('dots').innerHTML = PAGES.map((_, j) => `<i class="${j === pageNow ? 'on' : ''}"></i>`).join('');
+  $('pgbar').innerHTML = PAGES.map((p, j) => `<button type="button" data-i="${j}" class="${j === pageNow ? 'on' : ''}" aria-current="${j === pageNow}">${PAGE_LABEL[p.dataset.name] || p.dataset.name}</button>`).join('');
   store.set('tigerdash.page', String(pageNow));
   try { window.parent.__tigerDashPage && window.parent.__tigerDashPage(pageName()); } catch (e) {} // the page watches only what this page needs
   if (pageName() === 'riding') setTimeout(drawTach, 0);
 }
 let swipe = null, swiped = false;
 $('pages').addEventListener('pointerdown', e => { swipe = {x: e.clientX, y: e.clientY}; swiped = false; });
+$('pages').addEventListener('touchstart', e => { const t = e.touches[0]; swipe = {x: t.clientX, y: t.clientY}; swiped = false; }, {passive: true});
+$('pages').addEventListener('touchend', e => { if (!swipe) return; const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y; swipe = null; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) { swiped = true; goPage(pageNow + (dx < 0 ? 1 : -1)); } });
+$('pages').addEventListener('pointercancel', () => { swipe = null; });
 $('pages').addEventListener('pointerup', e => { if (!swipe) return; const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y; swipe = null; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; goPage(pageNow + (dx < 0 ? 1 : -1)); } });
 addEventListener('keydown', e => { if (e.key === 'ArrowRight') goPage(pageNow + 1); if (e.key === 'ArrowLeft') goPage(pageNow - 1); });
 
@@ -801,8 +815,10 @@ function drawPages() {
   for (const e of document.querySelectorAll('.pclock')) e.textContent = $('clock').textContent;
   if (name === 'suspension') {
     for (const [k, p, t, st] of [['tpf', 'tpf', 'ttf', 'tsf'], ['tpr', 'tpr', 'ttr', 'tsr']]) {
-      const ps = F(p, 30000), tc = F(t, 30000), asleep = val(st) === 0x42;
-      setRd(k, ps == null ? null : imp ? ps.toFixed(1) : (ps * 0.0689476).toFixed(2), imp ? 'psi' : 'bar', asleep ? 'Sensor asleep until the wheel turns' : tc == null ? '' : `${T(tc)} ${tU}`);
+      const ps = F(p, 60000), tc = F(t, 60000), heard = fresh(st, live ? 30000 : 10000), asleep = heard && val(st) === 0x42;
+      const why = !heard ? 'Waiting for the tyre message' : asleep ? 'Waiting: the sensor wakes once the wheel turns' : '';
+      setRd(k, ps == null ? (heard ? 'Waiting' : null) : imp ? ps.toFixed(1) : (ps * 0.0689476).toFixed(2), ps == null ? '' : imp ? 'psi' : 'bar', why);
+      setRd(t, tc == null ? (heard ? 'Waiting' : null) : T(tc), tc == null ? '' : tU, why);
     }
     const rh = F('rideH', 10000); setRd('rh', rh == null ? null : Math.round(rh), '', rh == null ? 'Read from the chassis computer' : 'Sensor counts: higher is a taller rear');
     setRd('pre', fresh('preUp', 8000) && val('preUp') ? 'Up' : fresh('preDown', 8000) && val('preDown') ? 'Down' : (fresh('preUp', 20000) ? 'Still' : null), '', 'Rear preload motor', fresh('preUp', 8000) && (val('preUp') || val('preDown')) ? 'go' : '');
